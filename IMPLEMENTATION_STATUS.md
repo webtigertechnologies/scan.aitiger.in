@@ -1,0 +1,64 @@
+# Implementation status
+
+Last updated: 29 December 2026
+
+**No outside service is connected.** Meta, Google, SMTP, AI and S3 code has been tested only against stand-ins or not at all, as listed below. Nothing here has exchanged a message with real WhatsApp.
+
+## Plan
+
+1. ✓ Project, data model, accounts, roles, audit
+2. ✓ Contacts, notes, tags, duplicates, CSV, vCard
+3. ✓ Card scanning, checking and saving
+4. ✓ Follow-ups, reminders, calendar, plain-language dates
+5. ✓ Meta onboarding, webhooks, templates, inbox, automations, assistant
+6. ✓ Google, email, CRM webhooks, storage, maps, billing model
+7. ✓ Dashboard, reports, team, settings, failed jobs, optional modules
+8. ✓ Docker, HTTPS, backup, restore, documentation
+9. Waiting: real credentials, then a live check of each service
+
+## How each part was checked
+
+| Part | Checked by |
+| --- | --- |
+| Accounts, roles, separate workspaces, contacts, import, export, merge, tasks, reminders | Automated tests against the production build, and by hand in a browser |
+| Card photo to saved contact | Real reading on this server with generated card images. **Not tried on photos of real cards.** |
+| WhatsApp connection, webhooks, templates, sending, statuses, media, opt-out, assistant, automation | Automated tests against a **local stand-in** for Meta. Meta's own window was never opened. |
+| Google Sheets, Contacts, Calendar | Automated tests against a **local stand-in** |
+| CRM webhook | Address checks and signing are tested. No delivery to a public endpoint was made. |
+| Docker Compose with HTTPS, migrations, health checks, non-root user | Run in full with a local certificate. **Not run on a public server or domain.** |
+| Backup, restore, key rotation | Run on real data. After deliberate damage the restore matched the original. |
+| SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
+
+Test totals: 56 unit tests and 50 full-app tests.
+
+## Needed from the owner
+
+| For | Needed |
+| --- | --- |
+| Going online | A VPS, a domain, privacy notice and terms |
+| WhatsApp | Meta app ID, a **newly reset** app secret, Embedded Signup configuration ID, Advanced Access for `whatsapp_business_management` and `whatsapp_business_messaging`, a test number, payment method |
+| Google | OAuth client ID and secret, then Google's verification |
+| Email | SMTP account and DNS records |
+| AI, voice, Vision (optional) | API keys |
+| S3 storage, maps (optional) | Bucket and keys, map key |
+| Billing | A provider, prices and terms. The checkout then has to be built. |
+
+Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse any credential that was ever pasted into a chat or shown in a screenshot.
+
+## Not built
+
+- WhatsApp campaigns to many people
+- Checkout and payments
+- Two-step sign-in (only prepared in the data model)
+- Collecting email bounces that arrive later
+- Creating templates with media headers, and carousel, authentication, flow or catalogue templates
+- Reading changes back from Google Sheets or importing events from Google Calendar
+- Native connections to specific CRMs
+
+## Decisions made on the way
+
+- The product is called Cardloop. `APP_NAME` changes the name in the app.
+- PostgreSQL holds the truth and Redis only the queue, so losing Redis loses no work.
+- A message whose result is unknown is never sent again without a person's decision.
+- Every card is checked by a person before it becomes a contact.
+- One Docker image runs the web app, the worker and the migrations.

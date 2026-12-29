@@ -1,0 +1,18 @@
+// Re-encrypts stored access with the current ENCRYPTION_KEY. Set the old key as ENCRYPTION_KEY_PREVIOUS first.
+// Usage in Docker: docker compose exec web node dist/rotate-key.js
+import { decrypt, encrypt } from "../src/server/crypto";
+import { db } from "../src/server/db";
+
+let done = 0;
+const again = (v: string | null, context: string) => (v ? (done++, encrypt(decrypt(v, context), context)) : v);
+
+for (const c of await db.whatsAppConnection.findMany({ where: { tokenEnc: { not: null } } })) await db.whatsAppConnection.update({ where: { id: c.id }, data: { tokenEnc: again(c.tokenEnc, `wa-token:${c.organisationId}:${c.wabaId}`) } });
+for (const p of await db.whatsAppAsset.findMany({ where: { pinEnc: { not: null } } })) await db.whatsAppAsset.update({ where: { id: p.id }, data: { pinEnc: again(p.pinEnc, `wa-pin:${p.id}`) } });
+for (const g of await db.integrationConnection.findMany({ where: { OR: [{ accessTokenEnc: { not: null } }, { refreshTokenEnc: { not: null } }] } })) {
+  const context = `oauth:${g.organisationId}:${g.provider}`;
+  await db.integrationConnection.update({ where: { id: g.id }, data: { accessTokenEnc: again(g.accessTokenEnc, context), refreshTokenEnc: again(g.refreshTokenEnc, context) } });
+}
+for (const w of await db.webhookEndpoint.findMany()) await db.webhookEndpoint.update({ where: { id: w.id }, data: { secretEnc: again(w.secretEnc, `webhook:${w.organisationId}`)! } });
+console.log(`Re-encrypted ${done} stored values. ENCRYPTION_KEY_PREVIOUS can now be emptied.`);
+await db.$disconnect();
+process.exit(0);
