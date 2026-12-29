@@ -1,0 +1,148 @@
+# Integrations
+
+All server settings are described in [.env.example](../.env.example). After changing `.env`, run `docker compose up -d` (or restart the web app and the worker). **Integrations** in the app shows what is set up.
+
+## What needs what
+
+| | Local demo | Live |
+| --- | --- | --- |
+| Accounts, contacts, card reading, follow-ups, reports, CSV | Nothing | Nothing |
+| WhatsApp | Not possible, shown as not connected | Meta app, Embedded Signup and a public HTTPS address |
+| Google Sheets, Contacts, Calendar | A Google OAuth client | The same, plus Google's app verification |
+| Invitation and reset emails | Links are shown instead | SMTP account |
+| Better extraction and meeting summaries | Optional | Anthropic API key |
+| Voice to text | Optional | A transcription service |
+
+## WhatsApp
+
+The app calls Meta's Graph API directly. There is no fallback through another provider. Meta changes its screens and rules often, so check each step against [Meta's documentation](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/) as you go.
+
+### 1. Prepare the Meta app
+
+Reuse your existing Meta app if it is already set up as a Tech Provider.
+
+1. In the [app dashboard](https://developers.facebook.com/apps/), add the **WhatsApp** and **Facebook Login for Business** products.
+2. Confirm **business verification** is complete and that you are enrolled as a **Tech Provider**.
+3. Being a Tech Provider does not grant permissions by itself. Under **App Review**, request **Advanced Access** for `whatsapp_business_management` and `whatsapp_business_messaging`. Until it is granted, only people with a role on your Meta app can connect.
+4. Publish the app (Live mode).
+
+### 2. Settings
+
+| Setting | Where it is |
+| --- | --- |
+| `META_APP_ID`, `META_APP_SECRET` | App settings > Basic. Use a newly reset secret if the old one was ever shared. |
+| `META_EMBEDDED_SIGNUP_CONFIG_ID` | Facebook Login for Business > Configurations. Create one from the **WhatsApp Embedded Signup** template, with both permissions above. |
+| `META_EMBEDDED_SIGNUP_VERSION` | `v4` or `v5`, whichever the configuration uses |
+| `META_GRAPH_API_VERSION` | Currently `v26.0`. Change it here only. |
+| `META_WEBHOOK_VERIFY_TOKEN` | Already filled with random text by the setup script |
+
+Under **Facebook Login for Business > Settings**, turn on login with the JavaScript SDK, add your domain to the **allowed domains** for the SDK, and add your address to the **valid OAuth redirect URIs**.
+
+### 3. Webhook
+
+Under **WhatsApp > Configuration**:
+
+- Callback URL: `https://your-domain/api/v1/webhooks/meta`
+- Verify token: the value of `META_WEBHOOK_VERIFY_TOKEN`
+- Subscribe to: `messages`, `message_template_status_update`, `message_template_quality_update`, `template_category_update`, `phone_number_quality_update`, `account_update`
+
+Meta calls the address at once, so the app must already be online. Every later call is checked against `X-Hub-Signature-256` using the untouched request body and the app secret. A call with a wrong signature is refused and not stored.
+
+### 4. Connect a customer
+
+An owner or admin opens **Integrations > Connect WhatsApp** and signs in to Meta in its own window. Then the server:
+
+1. exchanges Meta's one-time code for that customer's token (the code is valid for about 30 seconds),
+2. asks Meta which permissions and accounts the token really covers,
+3. checks that the phone number belongs to that account, and that no other workspace uses it,
+4. stores the token encrypted for that workspace only,
+5. subscribes the account to webhooks, registers the number and loads the templates.
+
+| State | Meaning |
+| --- | --- |
+| Not connected | Nothing has been set up |
+| Pending | Meta approved access and the last steps are running |
+| Connected | Every step succeeded |
+| Action needed | A step failed or access ended. The reason and a retry button are shown. |
+| Restricted | Meta limited the account |
+| Disconnected | Sending has stopped and the stored token is erased |
+
+The customer pays Meta directly for messages and adds a payment method in [WhatsApp Manager](https://business.facebook.com/wa/manage/home/). A number used in the ordinary WhatsApp app has to be removed from that app first.
+
+### 5. Check that it really works
+
+Do this once with your own test account before inviting customers:
+
+1. Connect, and see **Connected** with the right number.
+2. Write to the number from another phone. The message appears in the inbox.
+3. Reply, and watch it change from Sent to Delivered to Read.
+4. Send a photo to the number. It appears in the thread.
+5. Submit a template. It must show **Pending** until Meta decides.
+6. Send `STOP` from the phone, and see that sending is refused.
+7. Disconnect, and see that sending stops.
+
+### How sends are kept safe
+
+- Each message has its own key, so a double click sends once.
+- Temporary errors and rate limits are retried with growing waits, up to five tries. A final refusal is shown with Meta's reason.
+- If the connection breaks and it is not known whether Meta accepted a message, it is marked Uncertain. Meta's later status report settles it, or a person confirms sending again.
+
+## Google
+
+1. In [Google Cloud](https://console.cloud.google.com/), create a project and turn on the **Google Sheets**, **People** and **Google Calendar** APIs.
+2. Set up the OAuth consent screen with these scopes: `spreadsheets`, `contacts`, `calendar.events`, `openid`, `email`.
+3. Create an OAuth client of type **Web application** with the redirect address `https://your-domain/api/v1/integrations/google/callback`.
+4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+The scopes are sensitive, so Google has to verify the app before the public can use it without a warning. While the consent screen is in testing, only listed test users can connect and access ends after seven days.
+
+- **Sheets** keeps one row per contact, found again by an ID column. The chosen tab must be empty, so nothing is overwritten.
+- **Contacts** creates and updates people. If someone changed the person in Google too, the change waits as a conflict and a manager picks the version to keep.
+- **Calendar** creates, moves and removes one event for each follow-up with a due time.
+
+Disconnecting revokes access at Google and erases the stored tokens. What is already in Google stays there.
+
+## Email
+
+Set `EMAIL_PROVIDER=smtp`, `EMAIL_FROM` and the `SMTP_*` settings. Any SMTP service works, including Gmail and Outlook accounts that allow SMTP sign-in. Set up SPF, DKIM and DMARC for the sending domain, or messages may go to spam.
+
+Until then, invitations are shared as links and a forgotten password cannot be reset by email.
+
+## Card reading, AI and voice
+
+- `OCR_PROVIDER=local` reads cards on your own server. `google_vision` sends the photo to Google Cloud Vision with `OCR_API_KEY`.
+- `AI_PROVIDER=anthropic` with `AI_API_KEY` sends the card photos to Anthropic and gets back a fixed set of fields. A value that is not found in the card's own text is marked as uncertain, so it has to be checked. It also writes meeting summaries. The default model, `claude-opus-5-6`, requires 30-day data retention on the Anthropic side. An organisation with a zero-retention agreement should set `AI_MODEL=claude-opus-5-5`.
+- `TRANSCRIPTION_API_URL` is the base address of any service with an OpenAI-style `/audio/transcriptions` endpoint, including one you host yourself.
+
+If an outside service fails, the scan shows the error and can be retried.
+
+## Private files
+
+`local` keeps files in a Docker volume. For S3 or a compatible service, set `OBJECT_STORAGE_PROVIDER=s3` and the `OBJECT_STORAGE_*` settings. Keep the bucket private: the app always serves files itself after checking who is asking.
+
+## CRM webhook
+
+An admin adds an `https://` address in **Integrations** and picks events: `contact.created`, `contact.updated`, `task.created`, `task.updated`, `task.completed`. The signing secret is shown once. Private and internal addresses are refused.
+
+Each request has these headers:
+
+```
+X-Cardloop-Delivery: <id, the same on every retry>
+X-Cardloop-Timestamp: <seconds>
+X-Cardloop-Signature: v1=<HMAC-SHA256 of "timestamp.body" with the secret, in hex>
+```
+
+To check a request in Node.js:
+
+```js
+const expected = "v1=" + crypto.createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex");
+const ok = signature.length === expected.length && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+```
+
+Refuse timestamps older than five minutes, and ignore a delivery ID you have already handled. Any 2xx answer counts as received. Everything else is retried up to five times, and the log is in **Integrations**.
+
+## Maps and billing
+
+`MAPS_PROVIDER=google` (with `MAPS_API_KEY`) or `nominatim` looks up city positions for **Nearby contacts**. Only a rounded position is stored, and an admin turns the page on first. Nominatim's public server has a strict usage policy.
+
+Billing has no live provider. Plans and usage are recorded, checkout is off, and nothing can be charged. A provider would be added in `src/server/adapters/billing`.
