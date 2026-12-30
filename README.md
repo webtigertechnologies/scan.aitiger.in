@@ -1,6 +1,6 @@
-# Cardloop
+# AITIGER
 
-Cardloop is a web app for people who meet a lot of people. Send a business card photo on WhatsApp or upload it, check what was read, add what you talked about, and get reminded to follow up. A team shares the contacts, the follow-ups and one WhatsApp inbox.
+AITIGER is a web app for people who meet a lot of people. Send a business card photo on WhatsApp or upload it, check what was read, add what you talked about, and get reminded to follow up. A team shares the contacts, the follow-ups and one WhatsApp inbox.
 
 WhatsApp works through Meta's own API. Each customer connects their own WhatsApp Business account inside the app. No other messaging provider is involved.
 

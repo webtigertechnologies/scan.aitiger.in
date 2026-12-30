@@ -13,7 +13,7 @@ export async function geocode(place: string): Promise<Point | null> {
     return b.results[0]?.geometry.location ?? null;
   }
   if (e.MAPS_PROVIDER === "nominatim") {
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(place)}`, { headers: { "user-agent": "Cardloop-CRM/0.1" }, signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(place)}`, { headers: { "user-agent": "AITIGER-CRM/0.1" }, signal: AbortSignal.timeout(10_000) });
     if (!r.ok) throw new Error(`The map service answered ${r.status}.`);
     const [hit] = (await r.json()) as { lat: string; lon: string }[];
     return hit ? { lat: Number(hit.lat), lng: Number(hit.lon) } : null;

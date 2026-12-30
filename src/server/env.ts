@@ -5,7 +5,7 @@ const flag = z.preprocess((v) => v === "true" || v === true, z.boolean());
 
 const schema = z.object({
   NODE_ENV: z.string().default("development"),
-  APP_NAME: z.string().default("Cardloop"),
+  APP_NAME: z.string().default("AITIGER"),
   APP_URL: z.url().transform((u) => u.replace(/\/$/, "")),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1),

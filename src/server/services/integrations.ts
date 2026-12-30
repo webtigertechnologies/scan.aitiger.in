@@ -183,7 +183,7 @@ async function syncPerson(c: Conn, contact: FullContact, force: boolean) {
       return;
     }
   }
-  const p = await google.api<Person>(token, "POST", `people.googleapis.com/v1/people:createContact?personFields=${PERSON_FIELDS}`, { ...body, externalIds: [{ value: contact.id, type: "cardloop" }] });
+  const p = await google.api<Person>(token, "POST", `people.googleapis.com/v1/people:createContact?personFields=${PERSON_FIELDS}`, { ...body, externalIds: [{ value: contact.id, type: "AITIGER" }] });
   await saveLink(c, { contactId: contact.id }, { externalId: p.resourceName, etag: p.etag, contentHash });
 }
 

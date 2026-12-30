@@ -63,7 +63,7 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 
 ## Decisions made on the way
 
-- The product is called Cardloop. `APP_NAME` changes the name in the app.
+- The product is called AITIGER. `APP_NAME` changes the name in the app. Internal names (database, containers, folders, webhook headers) still say `cardloop`, so that running copies and connected services keep working.
 - PostgreSQL holds the truth and Redis only the queue, so losing Redis loses no work.
 - A message whose result is unknown is never sent again without a person's decision.
 - Every card is checked by a person before it becomes a contact.

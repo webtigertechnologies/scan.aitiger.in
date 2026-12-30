@@ -29,7 +29,7 @@ export function WebhookForm({ events }: { events: readonly string[] }) {
   if (secret) return <div className="note good stack-s"><span>Added. Copy the signing secret now, because it is not shown again.</span><code>{secret}</code><span><Copy text={secret} /></span></div>;
   return (
     <ActionForm to="webhook-endpoints" submit="Add endpoint" onDone={(r) => setSecret(String(r.secret))}>
-      <Field label="Address" hint="Must be a public https:// address."><input name="url" type="url" required placeholder="https://example.com/hooks/cardloop" /></Field>
+      <Field label="Address" hint="Must be a public https:// address."><input name="url" type="url" required placeholder="https://example.com/hooks/aitiger" /></Field>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack-s"><legend className="strong small">Send when</legend>{events.map((e) => <label key={e} className="check"><input type="checkbox" name="events[]" value={e} defaultChecked />{e}</label>)}</fieldset>
     </ActionForm>
   );

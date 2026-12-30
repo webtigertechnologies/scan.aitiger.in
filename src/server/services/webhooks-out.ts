@@ -71,7 +71,7 @@ export async function deliverWebhook(id: string, lastAttempt: boolean) {
   try {
     if (!d.endpoint.enabled) throw new PermanentError("The endpoint is turned off.");
     const secret = decrypt(d.endpoint.secretEnc, `webhook:${d.organisationId}`);
-    status = await post(checkUrl(d.endpoint.url), body, { "x-cardloop-delivery": d.id, "x-cardloop-timestamp": ts, "x-cardloop-signature": signWebhook(secret, ts, body), "user-agent": "Cardloop-Webhooks/1" });
+    status = await post(checkUrl(d.endpoint.url), body, { "x-cardloop-delivery": d.id, "x-cardloop-timestamp": ts, "x-cardloop-signature": signWebhook(secret, ts, body), "user-agent": "AITIGER-Webhooks/1" });
     if (status < 200 || status >= 300) error = `The endpoint answered ${status}.`;
   } catch (e) {
     error = (e as Error).message;
