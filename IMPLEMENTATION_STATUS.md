@@ -48,7 +48,7 @@ Test totals: 108 unit tests and 135 full-app tests.
 
 | For | Needed |
 | --- | --- |
-| Going online | A VPS, a domain, privacy notice and terms |
+| Going online | A VPS and a domain. A lawyer's check of the pages `/privacy`, `/terms` and `/data-deletion` |
 | WhatsApp | Meta app ID, a **newly reset** app secret, Embedded Signup configuration ID, Advanced Access for `whatsapp_business_management` and `whatsapp_business_messaging`, a test number, payment method |
 | **Any sign-in on a server** | The company's own WhatsApp Business Platform number, a permanent access token and an approved authentication template |
 | Google | OAuth client ID and secret, then Google's verification |
