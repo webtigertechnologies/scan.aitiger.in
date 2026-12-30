@@ -6,6 +6,7 @@ import { PermanentError } from "../server/errors";
 import { log } from "../server/logger";
 import { queue, redisConnection, type JobData, type QueueName } from "../server/queues";
 import { deliverEmail } from "../server/services/email";
+import { isSuspended } from "../server/suspended";
 import { runSync } from "../server/services/integrations";
 import { buildExport, retention, sweep } from "../server/services/maintenance";
 import { meetingJob } from "../server/services/meetings";
@@ -63,6 +64,9 @@ const handlers: Record<QueueName, { concurrency: number; jobs: Record<string, Ha
   },
 };
 
+/** Runs even for a suspended workspace. Meta deletes media after a while, `send` marks its message as not sent, and a meeting would stay stuck. */
+const ALWAYS = new Set(["whatsapp/media", "whatsapp/send", "maintenance/transcribe", "maintenance/summarise"]);
+
 const workers = (Object.keys(handlers) as QueueName[]).map((name) => {
   const { concurrency, jobs } = handlers[name];
   const w = new Worker(
@@ -72,6 +76,10 @@ const workers = (Object.keys(handlers) as QueueName[]).map((name) => {
       if (!run) throw new UnrecoverableError(`No handler for ${name}/${job.name}`);
       const started = Date.now();
       try {
+        if (job.data.orgId && !ALWAYS.has(`${name}/${job.name}`) && (await isSuspended(job.data.orgId))) {
+          log.info({ queue: name, job: job.name, id: job.data.id }, "job held: workspace is suspended");
+          return;
+        }
         await run(job.data, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
         if (name !== "maintenance") log.info({ queue: name, job: job.name, id: job.data.id, ms: Date.now() - started }, "job done");
       } catch (e) {

@@ -70,8 +70,9 @@ export const currentCtx = cache(async (): Promise<Ctx | null> => {
     include: { organisation: true },
     orderBy: { createdAt: "asc" },
   });
-  const m = memberships.find((x) => x.organisationId === s.activeOrgId) ?? memberships[0];
-  if (!m) return null;
+  // A suspended workspace never falls through to another one: an open tab would save its work in the wrong place.
+  const m = memberships.find((x) => x.organisationId === s.activeOrgId) ?? memberships.find((x) => !x.organisation.suspendedAt);
+  if (!m || m.organisation.suspendedAt) return null;
   const { id, name, email, timezone, locale, isPlatformAdmin } = s.user;
   return {
     userId: id,
@@ -87,4 +88,19 @@ export const currentCtx = cache(async (): Promise<Ctx | null> => {
     },
     sessionId: s.id,
   };
+});
+
+/** The signed-in person's workspaces, including suspended ones, for when `currentCtx` finds none to open. */
+export const myWorkspaces = cache(async () => {
+  const s = await currentSession();
+  if (!s) return [];
+  const rows = await db.membership.findMany({ where: { userId: s.userId, status: "ACTIVE" }, include: { organisation: { select: { id: true, name: true, suspendedAt: true, suspendedReason: true } } }, orderBy: { createdAt: "asc" } });
+  return rows.map((r) => r.organisation);
+});
+
+export type Admin = { userId: string; ip?: string };
+/** A server administrator. Read from the database on every request, so taking the right away applies at once. */
+export const currentAdmin = cache(async () => {
+  const s = await currentSession();
+  return s?.user.isPlatformAdmin ? s.user : null;
 });

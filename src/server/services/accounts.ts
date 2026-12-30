@@ -69,7 +69,8 @@ export async function signIn(email: string, password: string) {
   // Always run one hash so response time does not reveal whether the account exists.
   dummy ??= hashPassword("not-a-real-password");
   const ok = await verify(user?.passwordHash ?? (await dummy), password).catch(() => false);
-  const m = user && (await db.membership.findFirst({ where: { userId: user.id, status: "ACTIVE" }, orderBy: { createdAt: "asc" } }));
+  const mine = user ? await db.membership.findMany({ where: { userId: user.id, status: "ACTIVE" }, include: { organisation: { select: { suspendedAt: true } } }, orderBy: { createdAt: "asc" } }) : [];
+  const m = mine.find((x) => !x.organisation.suspendedAt) ?? mine[0];
   if (!user || !ok || user.deletedAt) {
     if (user && m) await audit({ orgId: m.organisationId, userId: user.id }, "auth.sign_in_failed");
     throw new AppError(401, "bad_credentials", "Email or password is incorrect.");
@@ -112,8 +113,9 @@ export async function changePassword(ctx: Ctx, current: string, next: string) {
 // ───────── Invitations and members ─────────
 
 export async function findInvite(token: string) {
-  const inv = await db.invitation.findUnique({ where: { tokenHash: hashToken(token) }, include: { organisation: { select: { name: true } } } });
+  const inv = await db.invitation.findUnique({ where: { tokenHash: hashToken(token) }, include: { organisation: { select: { name: true, suspendedAt: true } } } });
   if (!inv || inv.acceptedAt || inv.revokedAt || inv.expiresAt < new Date()) throw badRequest("This invitation has expired, was revoked or was already used.");
+  if (inv.organisation.suspendedAt) throw badRequest("This workspace is suspended, so nobody can join it now.");
   return inv;
 }
 

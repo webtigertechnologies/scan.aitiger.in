@@ -14,7 +14,7 @@ export default async function Shell({ children }: { children: React.ReactNode })
     db.whatsAppConversation.count({ where: { ...o, isAssistant: false, resolvedAt: null, unreadCount: { gt: 0 } } }),
     db.task.count({ where: { ...o, ownerId: c.userId, status: { in: ["OPEN", "IN_PROGRESS"] }, dueAt: { lt: new Date() } } }),
     db.notification.findMany({ where: { ...o, userId: c.userId }, orderBy: { createdAt: "desc" }, take: 20 }),
-    db.membership.findMany({ where: { userId: c.userId, status: "ACTIVE" }, include: { organisation: { select: { id: true, name: true } } } }),
+    db.membership.findMany({ where: { userId: c.userId, status: "ACTIVE", organisation: { suspendedAt: null } }, include: { organisation: { select: { id: true, name: true } } } }),
     db.organisation.findUniqueOrThrow({ where: { id: c.orgId }, select: { deletionRequestedAt: true } }),
   ]);
   const fresh = notes.filter((n) => !n.readAt).length;
@@ -29,6 +29,7 @@ export default async function Shell({ children }: { children: React.ReactNode })
             { items: [{ href: "/", label: "Today" }, { href: "/scans", label: "Card scans", count: review }, { href: "/contacts", label: "Contacts" }, { href: "/tasks", label: "Follow-ups", count: overdue }, { href: "/inbox", label: "WhatsApp inbox", count: unread }] },
             { title: "Manage", items: [{ href: "/templates", label: "Templates" }, { href: "/reports", label: "Reports" }, { href: "/team", label: "Team" }, { href: "/integrations", label: "Integrations" }, ...(c.can("ADMIN") ? [{ href: "/jobs", label: "Background jobs" }] : []), { href: "/settings", label: "Settings" }] },
             ...(extra.length ? [{ title: "Extras", items: extra }] : []),
+            ...(c.user.isPlatformAdmin ? [{ title: "Service", items: [{ href: "/admin", label: "Super admin" }] }] : []),
           ]}
         />
       </Side>

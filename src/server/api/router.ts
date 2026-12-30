@@ -3,14 +3,15 @@ import { z, ZodError } from "zod";
 import type { Role } from "@/generated/prisma/enums";
 import { AppError, badRequest, forbidden } from "../errors";
 import { hasRole } from "../auth/roles";
-import { type Ctx, clientIp, currentCtx } from "../auth/session";
+import { type Admin, type Ctx, clientIp, currentAdmin, currentCtx, currentSession, myWorkspaces } from "../auth/session";
 import { env } from "../env";
 import { log } from "../logger";
 import { randomToken } from "../crypto";
 import { withinLimit } from "../redis";
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
-type Args<B, Q> = { ctx: Ctx; params: Record<string, string>; body: B; query: Q; req: Request };
+type Access = "member" | "public" | "platform";
+type Args<B, Q, C = Ctx> = { ctx: C; params: Record<string, string>; body: B; query: Q; req: Request };
 
 type Options<B extends ZodType, Q extends ZodType> = {
   /** Lowest role allowed. Defaults: VIEWER for reads, MEMBER for writes. */
@@ -30,27 +31,29 @@ type Options<B extends ZodType, Q extends ZodType> = {
 type Entry = {
   method: Method;
   parts: string[];
-  isPublic: boolean;
+  access: Access;
   opts: Options<ZodType, ZodType>;
   handler: (a: Args<never, never>) => Promise<unknown>;
 };
 
 const table: Entry[] = [];
 
-function add(method: Method, isPublic: boolean) {
+function add<C = Ctx>(method: Method, access: Access) {
   return <B extends ZodType = z.ZodUnknown, Q extends ZodType = z.ZodUnknown>(
     path: string,
     opts: Options<B, Q>,
-    handler: (a: Args<Infer<B>, Infer<Q>>) => Promise<unknown>,
+    handler: (a: Args<Infer<B>, Infer<Q>, C>) => Promise<unknown>,
   ) => {
-    table.push({ method, parts: path.split("/").filter(Boolean), isPublic, opts, handler: handler as Entry["handler"] });
+    table.push({ method, parts: path.split("/").filter(Boolean), access, opts, handler: handler as unknown as Entry["handler"] });
   };
 }
 
 /** Signed-in, workspace-scoped routes. Access checks run here, before any handler. */
-export const api = { get: add("GET", false), post: add("POST", false), patch: add("PATCH", false), put: add("PUT", false), del: add("DELETE", false) };
+export const api = { get: add("GET", "member"), post: add("POST", "member"), patch: add("PATCH", "member"), put: add("PUT", "member"), del: add("DELETE", "member") };
 /** Routes that work without a session. Each one authenticates in its own way. */
-export const open = { get: add("GET", true), post: add("POST", true) };
+export const open = { get: add("GET", "public"), post: add("POST", "public") };
+/** Routes across workspaces, for server administrators only. To anyone else they do not exist. */
+export const platform = { get: add<Admin>("GET", "platform"), post: add<Admin>("POST", "platform"), patch: add<Admin>("PATCH", "platform"), put: add<Admin>("PUT", "platform"), del: add<Admin>("DELETE", "platform") };
 
 function match(method: string, path: string[]) {
   let methodMismatch = false;
@@ -109,15 +112,23 @@ async function dispatch(req: Request, path: string[]): Promise<Response> {
 
   // SameSite=Lax already blocks most cross-site writes; the Origin check covers the rest.
   if (write && !opts.external && req.headers.get("origin") !== new URL(env().APP_URL).origin) throw forbidden("This request came from another site.");
-  let ctx: Ctx | null = null;
-  if (!entry.isPublic) {
-    ctx = await currentCtx();
-    if (!ctx) throw new AppError(401, "unauthenticated", "Sign in to continue.");
-    if (!hasRole(ctx.role, opts.role ?? (write ? "MEMBER" : "VIEWER"))) throw forbidden();
-    if (opts.feature && !ctx.org.features[opts.feature]) throw forbidden("This module is turned off for your workspace.");
-    ctx = { ...ctx, ip: await clientIp() };
+  let ctx: Ctx | Admin | null = null;
+  if (entry.access === "platform") {
+    if (!(await currentSession())) throw new AppError(401, "unauthenticated", "Sign in to continue.");
+    const admin = await currentAdmin();
+    if (!admin) throw new AppError(404, "not_found", "No such endpoint.");
+    ctx = { userId: admin.id, ip: await clientIp() };
+    if (!(await withinLimit(`platform:${admin.id}`, 240, 60))) throw new AppError(429, "rate_limited", "Too many requests. Wait a minute and try again.");
+  }
+  if (entry.access === "member") {
+    const c = await currentCtx();
+    if (!c && (await myWorkspaces()).some((o) => o.suspendedAt)) throw new AppError(403, "workspace_suspended", "This workspace is suspended. Reload the page for details.");
+    if (!c) throw new AppError(401, "unauthenticated", "Sign in to continue.");
+    if (!hasRole(c.role, opts.role ?? (write ? "MEMBER" : "VIEWER"))) throw forbidden();
+    if (opts.feature && !c.org.features[opts.feature]) throw forbidden("This module is turned off for your workspace.");
+    ctx = { ...c, ip: await clientIp() };
     if (write || opts.limit) {
-      const ok = await withinLimit(`u:${ctx.userId}:${opts.limit ? path.join("/") : "write"}`, opts.limit ?? 240, 60);
+      const ok = await withinLimit(`u:${c.userId}:${opts.limit ? path.join("/") : "write"}`, opts.limit ?? 240, 60);
       if (!ok) throw new AppError(429, "rate_limited", "Too many requests. Wait a minute and try again.");
     }
   }

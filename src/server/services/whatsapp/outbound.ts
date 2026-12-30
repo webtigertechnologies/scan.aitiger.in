@@ -1,3 +1,4 @@
+import { isSuspended } from "../../suspended";
 import type { OutboundStatus } from "@/generated/prisma/enums";
 import { previewTemplate, previewText, resolveValues, sendComponents, templateSlots, unsupportedReason, type Mapping, type TemplateComponent } from "@/lib/templates";
 import { graph, MetaError } from "../../adapters/meta/graph";
@@ -168,6 +169,10 @@ export async function deliver(id: string, lastAttempt: boolean) {
   if (!claimed.count) return;
   const m = await db.outboundMessage.findUniqueOrThrow({ where: { id } });
   const finish = (status: OutboundStatus, code?: string | null, message?: string) => db.outboundMessage.updateMany({ where: { id, status: "SENDING" }, data: { status, errorCode: code, errorMessage: message?.slice(0, 1000) } });
+  if (await isSuspended(m.organisationId)) {
+    await finish("FAILED", "workspace_suspended", "The workspace was suspended before this was sent.");
+    return;
+  }
   const c = await getConversation(m.organisationId, m.conversationId);
   try {
     // Conditions can change while a message waits, so check them again.

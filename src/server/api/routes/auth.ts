@@ -71,10 +71,13 @@ api.post("me/signout-others", { role: "VIEWER" }, async ({ ctx }) => {
   await audit(ctx, "auth.sign_out_others", undefined, { sessions: r.count });
 });
 
-api.post("me/workspace", { role: "VIEWER", body: z.object({ organisationId: z.string() }) }, async ({ ctx, body }) => {
-  const m = await db.membership.findFirst({ where: { userId: ctx.userId, organisationId: body.organisationId, status: "ACTIVE" } });
+// Also used to leave a suspended workspace, so this does its own session check.
+open.post("me/workspace", { body: z.object({ organisationId: z.string() }) }, async ({ body }) => {
+  const s = await currentSession();
+  if (!s) throw new AppError(401, "unauthenticated", "Sign in to continue.");
+  const m = await db.membership.findFirst({ where: { userId: s.userId, organisationId: body.organisationId, status: "ACTIVE", organisation: { suspendedAt: null } } });
   if (!m) throw forbidden("You are not a member of that workspace.");
-  await db.session.update({ where: { id: ctx.sessionId }, data: { activeOrgId: m.organisationId } });
+  await db.session.update({ where: { id: s.id }, data: { activeOrgId: m.organisationId } });
 });
 
 api.post("me/notifications/read", { role: "VIEWER", body: z.object({ id: z.string().optional() }) }, async ({ ctx, body }) => {
