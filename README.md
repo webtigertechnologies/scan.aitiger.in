@@ -50,7 +50,7 @@ For a real server, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 | `npm run db:migrate` | Apply migrations |
 | `npm run db:migrate:dev` | Create a migration after changing `prisma/schema.prisma` |
 | `npm run db:seed` | Demo workspace with fictional people |
-| `npm run admin:grant -- person@example.com` | Let someone manage the event directory and referral rewards |
+| `npm run admin:grant -- person@example.com` | Make someone a server administrator, with the super admin panel at `/admin` |
 
 ## How it is put together
 

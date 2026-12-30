@@ -20,19 +20,21 @@ export async function sweep() {
   await db.syncJob.updateMany({ where: { status: "RUNNING", updatedAt: { lt: ago(10) } }, data: { status: "PENDING" } });
   await db.webhookDelivery.updateMany({ where: { status: "SENDING", updatedAt: { lt: ago(5) } }, data: { status: "PENDING" } });
   const take = 200;
+  // Work of a suspended workspace waits. Left in, it would fill these batches and hold up everyone else.
+  const live = { organisation: { suspendedAt: null } } as const;
   const id = { id: true } as const;
   const own = { id: true, organisationId: true } as const;
   const sets: [QueueName, string, { id: string; organisationId?: string | null }[]][] = [
     ["webhook-in", "process", await db.webhookEvent.findMany({ where: { status: "PENDING", receivedAt: { lt: old } }, select: id, take, orderBy: { receivedAt: "asc" } })],
     ["whatsapp", "send", await db.outboundMessage.findMany({ where: { status: "QUEUED", createdAt: { lt: old } }, select: own, take })],
     ["whatsapp", "media", await db.inboundMessage.findMany({ where: { mediaStatus: "PENDING", createdAt: { lt: old } }, select: own, take })],
-    ["scan", "extract", await db.cardScan.findMany({ where: { OR: [{ status: "QUEUED", updatedAt: { lt: old } }, { status: "PROCESSING", updatedAt: { lt: ago(5) } }] }, select: own, take })],
-    ["sync", "sync", await db.syncJob.findMany({ where: { status: "PENDING", updatedAt: { lt: old } }, select: own, take })],
-    ["email", "send", await db.emailMessage.findMany({ where: { status: "QUEUED", createdAt: { lt: old } }, select: own, take })],
-    ["webhook-out", "deliver", await db.webhookDelivery.findMany({ where: { status: "PENDING", updatedAt: { lt: old } }, select: own, take })],
-    ["maintenance", "export", await db.exportJob.findMany({ where: { status: "QUEUED", createdAt: { lt: old } }, select: own, take })],
+    ["scan", "extract", await db.cardScan.findMany({ where: { ...live, OR: [{ status: "QUEUED", updatedAt: { lt: old } }, { status: "PROCESSING", updatedAt: { lt: ago(5) } }] }, select: own, take })],
+    ["sync", "sync", await db.syncJob.findMany({ where: { ...live, status: "PENDING", updatedAt: { lt: old } }, select: own, take })],
+    ["email", "send", await db.emailMessage.findMany({ where: { status: "QUEUED", createdAt: { lt: old }, OR: [{ organisationId: null }, live] }, select: own, take })],
+    ["webhook-out", "deliver", await db.webhookDelivery.findMany({ where: { status: "PENDING", updatedAt: { lt: old }, endpoint: live }, select: own, take })],
+    ["maintenance", "export", await db.exportJob.findMany({ where: { ...live, status: "QUEUED", createdAt: { lt: old } }, select: own, take })],
   ];
-  const assistant = await db.inboundMessage.findMany({ where: { handledAt: null, createdAt: { lt: old } }, distinct: ["conversationId"], select: { conversationId: true, organisationId: true }, take });
+  const assistant = await db.inboundMessage.findMany({ where: { ...live, handledAt: null, createdAt: { lt: old } }, distinct: ["conversationId"], select: { conversationId: true, organisationId: true }, take });
   sets.push(["whatsapp", "assistant", assistant.map((a) => ({ id: a.conversationId, organisationId: a.organisationId }))]);
   // The job id limits each row to one waiting job at a time.
   for (const [q, job, rows] of sets) for (const r of rows) await enqueue(q, job, { orgId: r.organisationId ?? undefined, id: r.id }, { jobId: `sweep-${job}-${r.id}`, removeOnComplete: true, removeOnFail: true });

@@ -154,14 +154,15 @@ export function Copy({ text, label = "Copy" }: { text: string; label?: string })
   );
 }
 
-export type NavItem = { href: string; label: string; count?: number };
+/** `exact` items are current only on their own page, not on the pages below them. */
+export type NavItem = { href: string; label: string; count?: number; exact?: boolean };
 export function Nav({ groups }: { groups: { title?: string; items: NavItem[] }[] }) {
   const path = usePathname();
   return groups.map((g, i) => (
     <nav key={i} aria-label={g.title ?? "Main"}>
       {g.title && <span className="group">{g.title}</span>}
       {g.items.map((n) => (
-        <Link key={n.href} href={n.href} aria-current={path === n.href || (n.href !== "/" && path.startsWith(`${n.href}/`)) ? "page" : undefined}>
+        <Link key={n.href} href={n.href} aria-current={path === n.href || (n.href !== "/" && !n.exact && path.startsWith(`${n.href}/`)) ? "page" : undefined}>
           {n.label}
           {n.count ? <span className="count">{n.count > 99 ? "99+" : n.count}</span> : null}
         </Link>

@@ -1,5 +1,7 @@
 # Admin guide
 
+This guide is for the people who run a workspace. If you run the whole service, start with **Super admin** at the end.
+
 ## First day
 
 1. Create your account. You own the workspace.
@@ -52,15 +54,37 @@ Follow-up reminders on WhatsApp need an approved **reminder template** for teamm
 
 ## Optional modules
 
-**Settings > Optional modules** turns on meeting notes, nearby contacts, the digital profile, the event directory and referrals. Events and referral rewards are managed by a server administrator:
-
-```bash
-docker compose exec web node dist/admin-grant.js person@example.com
-docker compose exec web node dist/admin-grant.js person@example.com --revoke
-```
+**Settings > Optional modules** turns on meeting notes, nearby contacts, the digital profile, the event directory and referrals. Events and referral rewards are managed by a server administrator (see **Super admin** below).
 
 Only list events you are allowed to publish, in your own words, with the source and the date you checked it. The app records referral rewards but does not pay them.
 
 ## Someone forgot their password
 
 With email set up, they use **Forgot your password?**. Without email there is no reset, so set up email before you invite many people.
+
+## Super admin
+
+For the owner of the service, to manage every customer's workspace. Sign up in the app first, then make your account a server administrator on the server:
+
+```bash
+docker compose exec web node dist/admin-grant.js person@example.com
+docker compose exec web node dist/admin-grant.js person@example.com --revoke
+```
+
+Reload the app and choose **Super admin** in the menu, or open `/admin`. Nobody can get this right from inside the app. Give it to very few people, with strong passwords: two-step sign-in is not built yet. The same right covers the event directory and referral rewards.
+
+| Page | Use |
+| --- | --- |
+| **Overview** | Totals, WhatsApp connection states, which services have settings, and waiting or failed background work |
+| **Workspaces** | Find a customer by workspace, person or email. See its people, use, plan and connection states. Change its plan, suspend it or reactivate it. |
+| **People** | Find an account, sign it out everywhere, or email it a password reset link (needs email set up) |
+| **Plans** | Limits on people, card scans and WhatsApp messages. The default plan also applies to workspaces without a plan of their own. |
+| **Admin log** | Every change made here or with the command above. It stays after a workspace is deleted. |
+
+You cannot open a customer's contacts, notes, messages or files here, and cannot sign in as them.
+
+**Suspending a workspace** locks everyone in it out at once and shows them your reason. Its public profiles are hidden. Messages waiting to be sent are cancelled. Reminders, card reading and syncs wait. Incoming WhatsApp messages are still saved. Data retention and a deletion that an owner already asked for carry on.
+
+**Reactivating** lets everyone back in and runs the reminders, card reading and syncs that waited. Cancelled messages are not sent, but can be sent again by hand. A workspace that a server administrator belongs to cannot be suspended.
+
+The customer's own **Security log** shows a suspension, a reactivation or a plan change as made by "System".

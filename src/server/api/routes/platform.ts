@@ -1,0 +1,35 @@
+import { z } from "zod";
+import { deletePlan, getWorkspace, listLog, listPeople, listPlans, listWorkspaces, overview, reactivate, savePlan, sendReset, setPlan, signOutPerson, suspend } from "../../services/platform";
+import { pageOf, paging, platform } from "../router";
+
+const limit = (min: number) => z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number("Enter a whole number, or leave it empty.").int("Enter a whole number.").min(min).max(1_000_000_000).nullable());
+const plan = z.object({ name: z.string().trim().min(1, "Enter a name.").max(60), maxMembers: limit(1), maxScans: limit(0), maxMessages: limit(0), isDefault: z.boolean().default(false) });
+const q = z.string().max(200).optional();
+
+platform.get("platform/overview", {}, overview);
+
+platform.get("platform/workspaces", { query: paging.extend({ q, status: z.enum(["active", "suspended", "deleting"]).optional(), plan: z.string().max(100).optional() }) }, async ({ query }) => {
+  const { rows, total } = await listWorkspaces(query, query);
+  return pageOf(rows, total, query);
+});
+platform.get("platform/workspaces/:id", {}, ({ params }) => getWorkspace(params.id!));
+platform.post("platform/workspaces/:id/suspend", { body: z.object({ reason: z.string().trim().min(1, "Say why. The workspace's people see this.").max(300) }) }, ({ ctx, params, body }) => suspend(ctx, params.id!, body.reason));
+platform.post("platform/workspaces/:id/reactivate", {}, ({ ctx, params }) => reactivate(ctx, params.id!));
+platform.put("platform/workspaces/:id/plan", { body: z.object({ planId: z.preprocess((v) => v || null, z.string().max(100).nullable()) }) }, ({ ctx, params, body }) => setPlan(ctx, params.id!, body.planId));
+
+platform.get("platform/people", { query: paging.extend({ q }) }, async ({ query }) => {
+  const { rows, total } = await listPeople(query.q, query);
+  return pageOf(rows, total, query);
+});
+platform.post("platform/people/:id/signout", {}, ({ ctx, params }) => signOutPerson(ctx, params.id!));
+platform.post("platform/people/:id/reset", {}, ({ ctx, params }) => sendReset(ctx, params.id!));
+
+platform.get("platform/plans", {}, async () => ({ data: await listPlans() }));
+platform.post("platform/plans", { body: plan }, ({ ctx, body }) => savePlan(ctx, null, body));
+platform.put("platform/plans/:id", { body: plan }, ({ ctx, params, body }) => savePlan(ctx, params.id!, body));
+platform.del("platform/plans/:id", {}, ({ ctx, params }) => deletePlan(ctx, params.id!));
+
+platform.get("platform/log", { query: paging }, async ({ query }) => {
+  const { rows, total } = await listLog({}, query);
+  return pageOf(rows, total, query);
+});

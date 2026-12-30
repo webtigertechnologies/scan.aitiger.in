@@ -13,7 +13,8 @@ export async function runDueReminders(limit = 100) {
     UPDATE "Reminder" SET status = 'PROCESSING', "claimedAt" = now()
     WHERE id IN (
       SELECT id FROM "Reminder"
-      WHERE (status = 'PENDING' AND "remindAt" <= now()) OR (status = 'PROCESSING' AND "claimedAt" < now() - interval '10 minutes')
+      WHERE ((status = 'PENDING' AND "remindAt" <= now()) OR (status = 'PROCESSING' AND "claimedAt" < now() - interval '10 minutes'))
+        AND "organisationId" NOT IN (SELECT id FROM "Organisation" WHERE "suspendedAt" IS NOT NULL)
       ORDER BY "remindAt" LIMIT ${limit} FOR UPDATE SKIP LOCKED
     ) RETURNING id`;
   for (const r of due) await deliverReminder(r.id);
@@ -70,7 +71,7 @@ async function viaWhatsApp(orgId: string, u: { id: string; name: string }, remin
 
 /** Tells managers about tasks that stay overdue, where a workspace has turned this on. */
 export async function escalateOverdue() {
-  const orgs = await db.organisation.findMany({ where: { escalateOverdueHours: { not: null } }, select: { id: true, escalateOverdueHours: true } });
+  const orgs = await db.organisation.findMany({ where: { escalateOverdueHours: { not: null }, suspendedAt: null }, select: { id: true, escalateOverdueHours: true } });
   for (const o of orgs) {
     const late = await db.task.findMany({ where: { organisationId: o.id, status: { in: ["OPEN", "IN_PROGRESS"] }, escalatedAt: null, dueAt: { lt: new Date(Date.now() - o.escalateOverdueHours! * 3600_000) } }, take: 200 });
     if (!late.length) continue;

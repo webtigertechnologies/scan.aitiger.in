@@ -79,8 +79,8 @@ open.get("public/profiles/:slug/vcard", {}, async ({ params }) => {
   return new Response(vcard({ name: p.name, company: p.company, title: p.headline, website: p.website, phones: p.phone ? [p.phone] : [], emails: p.email ? [p.email] : [] }), { headers: { "content-type": "text/vcard; charset=utf-8", "content-disposition": `attachment; filename="${params.slug!.replace(/[^\w-]/g, "")}.vcf"` } });
 });
 export async function publicProfile(slug: string) {
-  const p = await db.digitalProfile.findUnique({ where: { slug }, include: { organisation: { select: { name: true, features: true } } } });
-  if (!p?.published || !(p.organisation.features as Record<string, boolean>).profile) return null;
+  const p = await db.digitalProfile.findUnique({ where: { slug }, include: { organisation: { select: { name: true, features: true, suspendedAt: true } } } });
+  if (!p?.published || p.organisation.suspendedAt || !(p.organisation.features as Record<string, boolean>).profile) return null;
   const m = await db.membership.findUnique({ where: { organisationId_userId: { organisationId: p.organisationId, userId: p.userId } }, include: { user: { select: { name: true } } } });
   if (m?.status !== "ACTIVE") return null;
   return { ...p, name: m.user.name, company: p.organisation.name };

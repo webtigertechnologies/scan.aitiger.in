@@ -98,6 +98,10 @@ model Organisation {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
   deletionRequestedAt  DateTime?
+  /// Set by a server administrator. Locks everyone out and stops all sending.
+  suspendedAt          DateTime?
+  /// Shown to the workspace's own people.
+  suspendedReason      String?
 
   memberships      Membership[]
   invitations      Invitation[]
@@ -178,6 +182,24 @@ model AuditLog {
   createdAt      DateTime     @default(now())
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
 
+  @@index([organisationId, createdAt])
+}
+
+/// What server administrators did. No relation to Organisation, so the record outlives a deleted workspace.
+model PlatformLog {
+  id             String   @id @default(cuid(2))
+  /// Null when the change was made with the server command.
+  actorId        String?
+  action         String
+  organisationId String?
+  targetId       String?
+  /// Name of the workspace, person or plan at the time.
+  label          String
+  detail         Json?
+  ip             String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
   @@index([organisationId, createdAt])
 }
 

@@ -19,6 +19,7 @@ With the default settings, card reading stays on your server.
 ## Protections
 
 - **Separate workspaces.** Every request is tied to the signed-in workspace, and every record is looked up by both its ID and that workspace. A guessed ID gives "not found". The tests cover this for contacts, notes, tasks, files and conversations.
+- **Super admin.** The only code that looks across workspaces for a person is in `src/server/services/platform.ts`. It returns account names and emails, counts and states, never contacts, messages, files or tokens. The right is given only by a command on the server and checked on every request. To everyone else the panel answers "not found". There is no way to sign in as a customer.
 - **Sign-in.** Passwords are hashed with Argon2id. Sessions are random, stored only as a hash, last 30 days, and use an `HttpOnly`, `SameSite=Lax`, `Secure` cookie. Changing the password signs out other devices. Attempts are limited by address and by account.
 - **Requests.** Input is checked on the server. A write must come from the app's own address. Pages use a strict content security policy with a new code on every request, and Meta's script is allowed only on the page that connects WhatsApp.
 - **Files.** The real type is read from the content, not the name. Sizes are limited. Files are never public, and are served only after a permission check.
@@ -77,6 +78,8 @@ Clean-up runs once a day.
 ## Audit history
 
 Sign-ins, failed sign-ins, role and team changes, assignments, exports, message sends, connection changes, settings and deletions are recorded with the person, time and address. Admins see the latest in **Settings > Security log**.
+
+What server administrators change is also kept in a separate admin log, which holds the workspace name or account email and outlives a deleted workspace. Suspensions and plan changes appear in the customer's own log too.
 
 ## If something goes wrong
 

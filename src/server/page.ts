@@ -3,7 +3,7 @@ import type { ModuleKey } from "@/lib/modules";
 import type { Role } from "@/generated/prisma/enums";
 import { formatWhen } from "@/lib/when";
 import { hasRole } from "./auth/roles";
-import { currentCtx, currentSession } from "./auth/session";
+import { currentAdmin, currentCtx, currentSession } from "./auth/session";
 import type { Search } from "@/components/ui";
 
 /** Every signed-in page starts here. */
@@ -31,4 +31,18 @@ export async function moduleCtx(key: ModuleKey) {
   const c = await pageCtx();
   if (!c.org.features[key]) notFound();
   return c;
+}
+
+/** Every super admin page starts here. To anyone else the panel does not exist. */
+export async function adminCtx() {
+  if (!(await currentSession())) redirect("/signin");
+  const u = await currentAdmin();
+  if (!u) notFound();
+  return {
+    userId: u.id,
+    name: u.name,
+    when: (d: Date) => formatWhen(d, u.timezone, u.locale),
+    day: (d: Date) => new Intl.DateTimeFormat(u.locale, { timeZone: u.timezone, day: "numeric", month: "short", year: "numeric" }).format(d),
+    num: (n: number) => new Intl.NumberFormat(u.locale).format(n),
+  };
 }

@@ -7,4 +7,5 @@ import "./whatsapp";
 import "./integrations";
 import "./workspace";
 import "./modules";
+import "./platform";
 import "./system";

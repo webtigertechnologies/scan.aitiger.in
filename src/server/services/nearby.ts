@@ -10,7 +10,7 @@ const km1 = (n: number) => Math.round(n * 100) / 100;
 export async function geocodePending() {
   if (!mapsConfigured()) return;
   const rows = await db.contact.findMany({
-    where: { archivedAt: null, geocodedAt: null, addresses: { some: { city: { not: null } } }, organisation: { mapConsentAt: { not: null }, features: { path: ["nearby"], equals: true } } },
+    where: { archivedAt: null, geocodedAt: null, addresses: { some: { city: { not: null } } }, organisation: { suspendedAt: null, mapConsentAt: { not: null }, features: { path: ["nearby"], equals: true } } },
     include: { addresses: true },
     take: 60,
   });

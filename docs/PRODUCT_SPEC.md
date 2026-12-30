@@ -20,6 +20,8 @@
 
 A person can belong to several workspaces and switch between them. A workspace always keeps at least one owner.
 
+Separate from these roles, a **server administrator** runs the service. They have a super admin panel at `/admin` for workspaces, plans, suspension and accounts, but cannot see customers' contacts or messages. See [ADMIN_GUIDE.md](ADMIN_GUIDE.md#super-admin).
+
 ## What is in the app
 
 - **Today**: due and overdue follow-ups, new contacts, recent activity, and anything that needs attention.

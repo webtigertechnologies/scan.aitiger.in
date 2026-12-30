@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 29 December 2026
+Last updated: 30 December 2026
 
 **No outside service is connected.** Meta, Google, SMTP, AI and S3 code has been tested only against stand-ins or not at all, as listed below. Nothing here has exchanged a message with real WhatsApp.
 
@@ -14,13 +14,15 @@ Last updated: 29 December 2026
 6. ✓ Google, email, CRM webhooks, storage, maps, billing model
 7. ✓ Dashboard, reports, team, settings, failed jobs, optional modules
 8. ✓ Docker, HTTPS, backup, restore, documentation
-9. Waiting: real credentials, then a live check of each service
+9. ✓ Super admin panel: workspaces, plans, suspension, accounts, admin log
+10. Waiting: real credentials, then a live check of each service
 
 ## How each part was checked
 
 | Part | Checked by |
 | --- | --- |
 | Accounts, roles, separate workspaces, contacts, import, export, merge, tasks, reminders | Automated tests against the production build, and by hand in a browser |
+| Super admin panel, suspension, plan limits | Automated tests against the production build, and by hand in a browser. The password reset email was **not** sent, because no mail service is connected. |
 | Card photo to saved contact | Real reading on this server with generated card images. **Not tried on photos of real cards.** |
 | WhatsApp connection, webhooks, templates, sending, statuses, media, opt-out, assistant, automation | Automated tests against a **local stand-in** for Meta. Meta's own window was never opened. |
 | Google Sheets, Contacts, Calendar | Automated tests against a **local stand-in** |
@@ -29,7 +31,7 @@ Last updated: 29 December 2026
 | Backup, restore, key rotation | Run on real data. After deliberate damage the restore matched the original. |
 | SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
-Test totals: 56 unit tests and 50 full-app tests.
+Test totals: 56 unit tests and 58 full-app tests.
 
 ## Needed from the owner
 
