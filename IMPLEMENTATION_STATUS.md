@@ -82,7 +82,7 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 - A mobile number with a code on WhatsApp is the only way to sign in. Email sign-in and sign-up were removed. The old email and password columns stay in the database unused, so an earlier version can still run.
 - The company number is replaced only after its successor has passed a test, and cannot be removed on a server, so nobody is locked out by a change of settings.
 - Someone who cannot get a code gets a one-time link made on the server.
-- Codes have six digits. The fixed test code works only when the app's address is localhost.
+- Codes have six digits. The fixed test code works only when the app's address is localhost, or with `LOGIN_TEST_PUBLIC=true` during a test period.
 - PostgreSQL holds the truth and Redis only the queue, so losing Redis loses no work.
 - A message whose result is unknown is never sent again without a person's decision.
 - Every card is checked by a person before it becomes a contact.

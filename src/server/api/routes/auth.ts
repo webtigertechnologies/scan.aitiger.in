@@ -3,11 +3,11 @@ import { tenDigits, toE164 } from "@/lib/mobile";
 import { validZone } from "@/lib/when";
 import { audit } from "../../audit";
 import { clientIp, createSession, currentSession, destroySession } from "../../auth/session";
-import { readState, signState } from "../../crypto";
+import { hashToken, readState, signState } from "../../crypto";
 import { db } from "../../db";
 import { AppError, forbidden } from "../../errors";
 import { withinLimit } from "../../redis";
-import { acceptInvite, confirmPerson, deleteAccount, setPhone, signInByLink, signInByPhone, signUpByPhone } from "../../services/accounts";
+import { acceptInvite, confirmPerson, deleteAccount, setPhone, signInAdmin, signInByLink, signInByPhone, signUpByPhone } from "../../services/accounts";
 import { sendCode, redeemCode } from "../../services/login-codes";
 import { api, open } from "../router";
 
@@ -55,6 +55,13 @@ open.post("auth/code/signup", { body: z.object({ ticket: z.string().max(1000), n
 open.post("auth/link", { body: z.object({ token: z.string().max(200) }) }, async ({ body }) => {
   await guard("link");
   const r = await signInByLink(body.token);
+  await createSession(r.userId, r.orgId);
+});
+
+open.post("auth/admin", { body: z.object({ email: z.string().trim().toLowerCase().max(200), password: z.string().min(1, "Enter your password.").max(200) }) }, async ({ body }) => {
+  await guard("admin-login", 10);
+  if (!(await withinLimit(`admin-login:${hashToken(body.email)}`, 20, 600))) throw new AppError(429, "rate_limited", "Too many attempts. Wait ten minutes and try again.");
+  const r = await signInAdmin(body.email, body.password, await clientIp());
   await createSession(r.userId, r.orgId);
 });
 

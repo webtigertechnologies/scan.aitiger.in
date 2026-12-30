@@ -7,6 +7,7 @@ import { pageCtx } from "@/server/page";
 import { SubPage } from "@/components/settings";
 import { recentlySignedIn } from "@/server/services/accounts";
 import { codeMode } from "@/server/services/login-codes";
+import { adminPath, onLocalhost } from "@/server/env";
 
 export const metadata = { title: "My account" };
 const LOCALES = { "en-IN": "English (India)", "en-GB": "English (UK)", "en-US": "English (US)", "hi-IN": "Hindi", "de-DE": "German", "fr-FR": "French" };
@@ -26,7 +27,7 @@ export default async function Page() {
           {user.email && <Check name="notifyEmail" on={user.notifyEmail}>By email</Check>}
         </ActionForm>
       </Card>
-      <Card title="Mobile number for signing in">{mode === "off" ? <p className="note warn">Codes cannot be sent yet, because no company WhatsApp number is connected.{user.isPlatformAdmin && <> <a href="/admin/settings/sign-in">Connect it</a></>}</p> : <MyMobile current={user.phone} fresh={fresh} />}</Card>
+      <Card title="Mobile number for signing in">{user.isPlatformAdmin && (user.passwordHash?.startsWith("scrypt.") || !onLocalhost()) ? <p>You are an administrator, so you sign in with your email and password on the <a href={adminPath("/login")}>administrators&apos; page</a>, not with a mobile number.</p> : mode === "off" ? <p className="note warn">Codes cannot be sent yet, because no company WhatsApp number is connected.{user.isPlatformAdmin && <> <a href={adminPath("/settings/sign-in")}>Connect it</a></>}</p> : <MyMobile current={user.phone} fresh={fresh} />}</Card>
       <Card title="Another workspace"><p className="small soft">For a second company or team. You can switch between them at the top of the page.</p><ActionForm to="workspaces" submit="Create workspace" next="/"><Field label="Name"><input name="name" required maxLength={100} /></Field></ActionForm></Card>
     </SubPage>
   );

@@ -4,7 +4,7 @@ import type { Admin } from "../auth/session";
 import { graph, MetaError, type MetaTemplate } from "../adapters/meta/graph";
 import { decrypt, encrypt, hashToken, safeEqual, sixDigits } from "../crypto";
 import { db } from "../db";
-import { testLoginCode } from "../env";
+import { onLocalhost, testLoginCode } from "../env";
 import { AppError, badRequest, conflict, notConfigured, notFound } from "../errors";
 import { log } from "../logger";
 import { withinLimit } from "../redis";
@@ -26,7 +26,7 @@ const SECRET = "login-sender:app-secret";
 
 // ───────── Codes ─────────
 
-/** "whatsapp" sends real codes, "test" uses the fixed code of a local copy, "off" means that nobody can get a code. */
+/** "whatsapp" sends real codes, "test" uses the fixed code, "off" means that nobody can get a code. */
 export async function codeMode(): Promise<"whatsapp" | "test" | "off"> {
   if (await db.loginSender.findUnique({ where: { id: LIVE }, select: { id: true } })) return "whatsapp";
   return testLoginCode() ? "test" : "off";
@@ -39,7 +39,7 @@ const hashOf = (id: string, code: string) => hashToken(`login-code:${id}:${code}
  * uses the number. The returned id belongs to this one request, so someone else
  * asking for codes for the same number cannot use up or replace this one.
  */
-export async function sendCode(phone: string, purpose: CodePurpose, userId?: string): Promise<{ id: string; testCode?: string }> {
+export async function sendCode(phone: string, purpose: CodePurpose, userId?: string): Promise<{ id: string; test?: boolean; testCode?: string }> {
   const mode = purpose === "TEST" ? "whatsapp" : await codeMode();
   if (mode === "off") throw notConfigured("Sign-in is not open yet, because no WhatsApp number is connected for the codes.");
   const test = mode === "test" ? testLoginCode()! : undefined;
@@ -51,7 +51,8 @@ export async function sendCode(phone: string, purpose: CodePurpose, userId?: str
   const code = test ?? sixDigits();
   const row = await db.loginCode.create({ data: { phone, purpose, userId, codeHash: "", expiresAt: new Date(Date.now() + MINUTES * 60_000) } });
   await db.loginCode.update({ where: { id: row.id }, data: { codeHash: hashOf(row.id, code) } });
-  if (test) return { id: row.id, testCode: test };
+  // A public site does not show the code to every visitor.
+  if (test) return onLocalhost() ? { id: row.id, test: true, testCode: test } : { id: row.id, test: true };
   try {
     await deliver(phone, code, purpose === "TEST" ? DRAFT : LIVE);
   } catch (e) {
@@ -169,7 +170,7 @@ export async function startSender(a: Admin) {
   });
 }
 
-/** Codes are the only way in, so the number in use can be replaced but not removed. A local copy can go back to its test code. */
+/** Codes are the only way in, so the number in use can be replaced but not removed. While the test code works, there is still a way in. */
 export async function removeSender(a: Admin, which: string) {
   const s = which === LIVE || which === DRAFT ? (await getSenders())[which === LIVE ? "live" : "draft"] : null;
   if (!s) throw notFound("Number");

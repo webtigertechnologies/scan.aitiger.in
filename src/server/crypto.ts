@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { env } from "./env";
 
 const keyId = (k: Buffer) => createHash("sha256").update(k).digest("hex").slice(0, 8);
@@ -35,6 +35,20 @@ export function safeEqual(a: string, b: string) {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+}
+
+// OWASP's scrypt baseline: 128 MiB.
+const stretch = (password: string, salt: string) => new Promise<string>((ok, no) => scrypt(password.normalize("NFKC"), salt, 32, { N: 2 ** 17, r: 8, p: 1, maxmem: 2 ** 28 }, (e, k) => (e ? no(e) : ok(k.toString("base64url")))));
+export async function hashPassword(password: string) {
+  const salt = randomToken(16);
+  return `scrypt.${salt}.${await stretch(password, salt)}`;
+}
+/** Also does the work when there is no hash, so the time it takes does not tell who has an account. */
+export async function checkPassword(password: string, stored: string | null | undefined) {
+  const [kind, salt, want] = stored?.split(".") ?? [];
+  const known = kind === "scrypt" && Boolean(salt) && Boolean(want);
+  const got = await stretch(password, known ? salt! : "nobody");
+  return known && safeEqual(got, want!);
 }
 
 /** Checks Meta's X-Hub-Signature-256 header against the untouched request body. */

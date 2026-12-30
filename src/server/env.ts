@@ -16,8 +16,13 @@ const schema = z.object({
   LOG_LEVEL: z.string().default("info"),
   SIGNUP_ENABLED: z.preprocess((v) => v !== "false", z.boolean()),
 
-  /** A fixed sign-in code for trying the app without WhatsApp. Only a copy on localhost uses it: see testLoginCode. */
+  /** Where the super admin panel is. A private name keeps people from finding it; the sign-in protects it. */
+  ADMIN_PATH: z.preprocess((v) => (v === "" ? undefined : v), z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "use small letters, digits and single hyphens").max(100).default("admin")),
+
+  /** A fixed sign-in code for trying the app without WhatsApp. Off localhost it also needs LOGIN_TEST_PUBLIC: see testLoginCode. */
   LOGIN_TEST_CODE: z.preprocess((v) => (v === "" ? undefined : v), z.string().regex(/^\d{6}$/, "must be six digits").optional()),
+  /** Accepts the fixed code on a public site too, for a test period. Anyone who knows it can open any account that is not an administrator's. */
+  LOGIN_TEST_PUBLIC: flag.default(false),
 
   /** Meta, Google, Microsoft and SMTP can also be set in the admin panel, which wins. See apps.ts. */
   META_APP_ID: optional,
@@ -87,9 +92,15 @@ export function env(): Env {
   return (cached = parsed.data);
 }
 
+/** Whether the app's own address is this computer. */
+export const onLocalhost = (e: Pick<Env, "APP_URL"> = env()) => ["localhost", "127.0.0.1"].includes(new URL(e.APP_URL).hostname);
+
 /**
- * The fixed sign-in code, or null. With a fixed code anyone could open any
- * account, so the setting is ignored unless the app's own address is localhost.
- * A public site cannot work around that: every write must come from APP_URL.
+ * The fixed sign-in code, or null. With a fixed code anyone can open any
+ * account by its number, so a public site uses it only while LOGIN_TEST_PUBLIC
+ * says so, and never for an administrator (see signInByPhone).
  */
-export const testLoginCode = (e: Pick<Env, "APP_URL" | "LOGIN_TEST_CODE"> = env()) => (["localhost", "127.0.0.1"].includes(new URL(e.APP_URL).hostname) ? (e.LOGIN_TEST_CODE ?? null) : null);
+export const testLoginCode = (e: Pick<Env, "APP_URL" | "LOGIN_TEST_CODE" | "LOGIN_TEST_PUBLIC"> = env()) => (onLocalhost(e) || e.LOGIN_TEST_PUBLIC ? (e.LOGIN_TEST_CODE ?? null) : null);
+
+/** A page of the super admin panel, such as adminPath("/settings"). The files are under /admin; proxy.ts maps the address. */
+export const adminPath = (page = "") => `/${env().ADMIN_PATH}${page}`;

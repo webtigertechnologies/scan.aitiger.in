@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionButton, ActionForm } from "@/components/client";
 import { currentAdmin, currentSession, myWorkspaces } from "@/server/auth/session";
+import { adminPath } from "@/server/env";
 
 export const metadata = { title: "No workspace" };
 export default async function Page() {
@@ -16,7 +17,7 @@ export default async function Page() {
       {locked.length > 0 && <p>Nothing has been deleted. Messages are not sent while a workspace is suspended. Contact the people who run this service to have it reopened.</p>}
       {!mine.length && <p>Your access may have been turned off. Ask an administrator to invite you again, or sign out and create a new account.</p>}
       {usable.length > 0 && <ul className="plain stack">{usable.map((o) => <li key={o.id} className="row between"><span className="strong">{o.name}</span><ActionButton to="me/workspace" body={{ organisationId: o.id }} next="/">Open</ActionButton></li>)}</ul>}
-      {(await currentAdmin()) && <p><Link href="/admin">Super admin</Link></p>}
+      {(await currentAdmin()) && <p><Link href={adminPath()}>Super admin</Link></p>}
       <ActionForm to="auth/signout" submit="Sign out" next="/signin" />
     </div>
   );

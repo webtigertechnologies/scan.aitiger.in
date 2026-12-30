@@ -3,7 +3,7 @@ import { ActionForm } from "@/components/client";
 import { MailAppForm } from "@/components/platform-apps";
 import { AppState, SettingsTab } from "@/components/platform-settings";
 import { Card, Field } from "@/components/ui";
-import { env } from "@/server/env";
+import { adminPath, env } from "@/server/env";
 import { adminCtx } from "@/server/page";
 import { getApps } from "@/server/services/platform-apps";
 
@@ -20,7 +20,7 @@ export default async function Page() {
       <Card title={m ? "Change it" : "Enter your email (SMTP)"}><MailAppForm key={m?.row?.updatedAt.toISOString()} box={m?.box ?? null} name={env().APP_NAME} /></Card>
       <Card title="What is sent from this address">
         <ul className="steps">
-          <li>Invoices, payment messages and other emails you send from a customer&apos;s page under <Link href="/admin/workspaces">Workspaces</Link>.</li>
+          <li>Invoices, payment messages and other emails you send from a customer&apos;s page under <Link href={adminPath("/workspaces")}>Workspaces</Link>.</li>
           <li>Reminders and support answers, for people who chose email.</li>
         </ul>
         <p className="small soft">The app has no payment provider yet, so it does not make invoices or send them by itself. Emails that customers write to their own contacts never use this address.</p>

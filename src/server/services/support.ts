@@ -2,7 +2,7 @@ import { audit } from "../audit";
 import type { Admin, Ctx } from "../auth/session";
 import { emailConfigured } from "../apps";
 import { db } from "../db";
-import { env } from "../env";
+import { adminPath, env } from "../env";
 import { AppError, badRequest, notFound } from "../errors";
 import { sendSystemEmail } from "./email";
 
@@ -22,7 +22,7 @@ export async function askSupport(ctx: Ctx, body: string) {
   // One alert until someone has looked, however many messages follow.
   if (waiting) return;
   const title = `${ctx.user.name} from ${ctx.org.name} needs help`;
-  const href = `/admin/support/${ctx.orgId}/${ctx.userId}`;
+  const href = adminPath(`/support/${ctx.orgId}/${ctx.userId}`);
   await db.notification.createMany({ data: team.flatMap((u) => u.memberships.map((m) => ({ organisationId: m.organisationId, userId: u.id, title, href }))) });
   if ((await emailConfigured())) for (const u of team) if (u.email) await sendSystemEmail(u.email, title, `${body}\n\nAnswer here: ${env().APP_URL}${href}`, "support");
 }

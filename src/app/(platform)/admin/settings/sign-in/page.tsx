@@ -3,7 +3,7 @@ import { ActionButton } from "@/components/client";
 import { SenderForm, SenderTest } from "@/components/login-sender";
 import { SettingsTab } from "@/components/platform-settings";
 import { Badge, Card } from "@/components/ui";
-import { testLoginCode } from "@/server/env";
+import { onLocalhost, testLoginCode } from "@/server/env";
 import { adminCtx } from "@/server/page";
 import { codeMode, getSenders } from "@/server/services/login-codes";
 
@@ -16,7 +16,7 @@ export default async function Page() {
   const [{ live, draft }, mode] = await Promise.all([getSenders(), codeMode()]);
   return (
     <SettingsTab at="sign-in" sub="Your company's WhatsApp number, which sends the codes (OTP) people sign in with">
-        {mode === "test" && <p className="note warn">This is a test copy. Nothing is sent on WhatsApp, and everyone signs in with the fixed test code. The live site ignores the test code.</p>}
+        {mode === "test" && <p className="note warn">{onLocalhost() ? "This is a test copy. Nothing is sent on WhatsApp, and everyone signs in with the fixed test code." : "Test period: nothing is sent on WhatsApp, and everyone signs in with the fixed test code. Anyone who knows it can open any customer's account, so do not let real customers in yet. The test code stops as soon as you start a company number here."}</p>}
         {mode === "off" && <p className="note bad">Nobody can sign in yet, because codes cannot be sent. Stay signed in until you have connected the company number here.</p>}
         {live && (
           <Card title="In use" action={<Badge s="ACTIVE" label="Sending codes" />}>

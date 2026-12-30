@@ -29,7 +29,7 @@ model User {
   /// E.164, proven with a code. Signs the person in.
   phone           String?   @unique
   name            String
-  /// From before mobile sign-in. Nothing reads it any more.
+  /// "scrypt." marks a server administrator's password. Anything else is from before mobile sign-in and is not used.
   passwordHash    String?
   timezone        String    @default("Asia/Kolkata")
   locale          String    @default("en-IN")

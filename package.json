@@ -10,7 +10,7 @@
     "dev": "next dev",
     "dev:worker": "tsx watch --env-file=.env src/worker/index.ts",
     "build": "prisma generate && next build && npm run build:worker",
-    "build:worker": "esbuild worker=src/worker/index.ts admin-grant=scripts/admin-grant.ts sign-in-link=scripts/sign-in-link.ts rotate-key=scripts/rotate-key.ts seed=prisma/seed.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist",
+    "build:worker": "esbuild worker=src/worker/index.ts admin-grant=scripts/admin-grant.ts admin-password=scripts/admin-password.ts sign-in-link=scripts/sign-in-link.ts rotate-key=scripts/rotate-key.ts seed=prisma/seed.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist",
     "start": "next start",
     "start:worker": "node --env-file-if-exists=.env dist/worker.js",
     "typecheck": "tsc --noEmit",
@@ -22,6 +22,7 @@
     "db:migrate": "prisma migrate deploy",
     "setup": "node scripts/setup-env.mjs",
     "admin:grant": "tsx --env-file-if-exists=.env scripts/admin-grant.ts",
+    "admin:password": "tsx --env-file-if-exists=.env scripts/admin-password.ts",
     "sign-in-link": "tsx --env-file-if-exists=.env scripts/sign-in-link.ts",
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts"
   },

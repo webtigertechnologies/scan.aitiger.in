@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { ActionButton, Copy } from "./client";
 import { Badge, Card, Head, Tabs } from "./ui";
-import { env } from "@/server/env";
+import { adminPath, env } from "@/server/env";
 
 const TABS = { "": "Overview", whatsapp: "WhatsApp Business app", google: "Google", microsoft: "Microsoft", email: "Company email", "sign-in": "Sign-in codes (OTP)" } as const;
 /** Frame of every tab in Super admin > Settings. */
 export const SettingsTab = ({ at, sub, children }: { at: keyof typeof TABS; sub: string; children: ReactNode }) => (
   <>
     <Head title="Settings" sub={sub} />
-    <Tabs label="Settings" items={(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => ({ href: `/admin/settings${k && `/${k}`}`, label: TABS[k], on: k === at }))} />
+    <Tabs label="Settings" items={(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => ({ href: adminPath(`/settings${k && `/${k}`}`), label: TABS[k], on: k === at }))} />
     <div className="stack-l narrow">{children}</div>
   </>
 );

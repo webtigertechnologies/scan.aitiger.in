@@ -3,6 +3,10 @@ import { deletePlan, getWorkspace, listLog, listPeople, listPlans, listWorkspace
 import { checkSender, confirmTest, getSenders, removeSender, saveSender, startSender, testSender } from "../../services/login-codes";
 import { billingInput, emailWorkspace, getApps, googleInput, mailInput, metaInput, microsoftInput, removeApp, saveGoogle, saveMail, saveMeta, saveMicrosoft, testMail } from "../../services/platform-apps";
 import { readUpload } from "../../services/files";
+import { currentSession } from "../../auth/session";
+import { AppError } from "../../errors";
+import { withinLimit } from "../../redis";
+import { changeAdminPassword } from "../../services/accounts";
 import { mobile, typedCode } from "./auth";
 import { pageOf, paging, platform } from "../router";
 
@@ -26,6 +30,11 @@ platform.get("platform/people", { query: paging.extend({ q }) }, async ({ query 
   return pageOf(rows, total, query);
 });
 platform.post("platform/people/:id/signout", {}, ({ ctx, params }) => signOutPerson(ctx, params.id!));
+
+platform.put("platform/password", { body: z.object({ current: z.string().max(200), next: z.string().min(12, "Use at least 12 characters.").max(200) }) }, async ({ ctx, body }) => {
+  if (!(await withinLimit(`admin-password:${ctx.userId}`, 10, 600))) throw new AppError(429, "rate_limited", "Too many attempts. Wait ten minutes and try again.");
+  await changeAdminPassword(ctx.userId, (await currentSession())!.id, body.current, body.next, ctx.ip);
+});
 
 platform.get("platform/plans", {}, async () => ({ data: await listPlans() }));
 platform.post("platform/plans", { body: plan }, ({ ctx, body }) => savePlan(ctx, null, body));
