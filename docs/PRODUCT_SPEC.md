@@ -31,8 +31,9 @@ Separate from these roles, a **server administrator** runs the service. They hav
 - **Follow-ups**: list and calendar, owners, priorities, history, and sentences such as "remind me to call Priya next Tuesday at 3". An unclear time is asked about, never assumed.
 - **WhatsApp inbox**: threads with delivery and read state, assignment, labels, private notes, contact linking, resolve and reopen, replies, approved templates and files. A failed message shows Meta's reason and a **Send again** button.
 - **Templates and messaging**: Meta's own names, languages, statuses and reasons, preview, value mapping, sending a test to your own number, submitting new templates, automations, message log, opt-outs and email templates.
+- **My profile**: every person, in every role, has a digital card to build, with a live preview beside the form. It holds personal and business details, a photo or short video, contact and social links, custom buttons, products, a GST number, UPI and bank details, a Google reviews link and an inquiry form. The card is private until its owner chooses **Publish**. It then has a personal link (`/p/name`), a QR code, a contact file and a view count, and can also open at the person's own domain. An inquiry becomes a contact owned by that person, or a note if the phone or email is already known.
 - **Reports, Team, Integrations, Background jobs, Settings.**
-- **Optional modules, off until an admin turns them on**: meeting notes, nearby contacts, digital profile, event directory, referrals.
+- **Optional modules, off until an admin turns them on**: meeting notes, nearby contacts, event directory, referrals.
 
 ## The WhatsApp assistant
 
@@ -62,6 +63,7 @@ A teammate links their phone once in **Settings** by sending the code shown ther
 ## Limits
 
 - Bulk WhatsApp campaigns are not included.
+- A GST number is checked for how it is written, including its check character, but not against the government's register. Google reviews are linked, not copied onto the card. Payments go directly to the person: the app does not see or confirm them.
 - New templates can have a text header, body, footer and buttons. Media-header templates made in WhatsApp Manager can be sent, but not created here. Authentication, carousel, flow and catalogue templates are shown as unsupported.
 - Without an AI service, cards are parsed by rules, in English. Decorated or low-contrast cards need more correction.
 - Voice notes are stored but only turned into text when a transcription service is set up.

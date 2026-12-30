@@ -1074,25 +1074,40 @@ model MeetingAction {
   meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 }
 
+/// One digital card per person per workspace. Everything shown on it is in `card`, checked by `cardInput`.
 model DigitalProfile {
   id             String       @id @default(cuid(2))
   organisationId String
   userId         String
   slug           String       @unique
   published      Boolean      @default(false)
-  headline       String?
-  bio            String?
-  phone          String?
-  email          String?
-  website        String?
-  videoUrl       String?
-  services       String[]
-  links          Json         @default("[]")
+  card           Json         @default("{}")
   views          Int          @default(0)
   createdAt      DateTime     @default(now())
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  domain         CardDomain?
 
   @@unique([organisationId, userId])
+}
+
+/// A person's own web address for their card.
+model CardDomain {
+  id             String         @id @default(cuid(2))
+  organisationId String
+  profileId      String         @unique
+  /// As typed. Not unique, so nobody can block an address they do not control.
+  host           String
+  /// Set to `host` once the owner's DNS record proves control.
+  verifiedHost   String?        @unique
+  token          String
+  /// Whether DNS sent visitors to this server at the last check.
+  pointsHere     Boolean        @default(false)
+  checkedAt      DateTime?
+  problem        String?
+  createdAt      DateTime       @default(now())
+  profile        DigitalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId])
 }
 
 /// Public directory entries, managed by platform admins only.

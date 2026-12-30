@@ -52,9 +52,19 @@ Follow-up reminders on WhatsApp need an approved **reminder template** for teamm
 
 **Background jobs** shows what is waiting and what failed after all automatic tries. **Try again** is safe: work that already finished is not repeated. A WhatsApp message marked **Uncertain** may have arrived. Check with the person before you send it again.
 
+## Digital cards
+
+Everyone builds their own card in **My profile**. To use their own domain, a person opens **Profile link and domain**, adds the domain, creates the two DNS records shown there and chooses **Check now**. The server gets the HTTPS certificate on the first visit. Taking away someone's access to the workspace closes their card at once.
+
+| What you see | What to do |
+| --- | --- |
+| Waiting for DNS | The TXT record is missing or not visible yet. It can take up to a day. |
+| Ownership confirmed | The CNAME or A record is missing or leads to another server. With Cloudflare, set it to "DNS only". |
+| Connected to another card | Remove the older TXT record from the domain |
+
 ## Optional modules
 
-**Settings > Optional modules** turns on meeting notes, nearby contacts, the digital profile, the event directory and referrals. Events and referral rewards are managed by a server administrator (see **Super admin** below).
+**Settings > Optional modules** turns on meeting notes, nearby contacts, the event directory and referrals. Events and referral rewards are managed by a server administrator (see **Super admin** below).
 
 Only list events you are allowed to publish, in your own words, with the source and the date you checked it. The app records referral rewards but does not pay them.
 

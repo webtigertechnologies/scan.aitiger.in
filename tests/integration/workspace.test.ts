@@ -162,7 +162,7 @@ describe("every screen", () => {
   it("opens for an owner, with a script policy that has no inline allowance", async () => {
     const p = await signUp("Pages Co");
     expect((await p.page("/meetings")).status).toBe(404);
-    for (const m of ["meetings", "nearby", "profile", "events", "referrals"]) await p.ok("PATCH", "workspace/modules", { module: m, enabled: true });
+    for (const m of ["meetings", "nearby", "events", "referrals"]) await p.ok("PATCH", "workspace/modules", { module: m, enabled: true });
     for (const path of PAGES) {
       const r = await p.page(path);
       expect(r.status, path).toBe(200);
@@ -203,17 +203,5 @@ describe("workspace data", () => {
     await p.ok("PUT", `meetings/${id}/transcript`, { text: "hello" });
     await p.ok("PUT", `meetings/${id}/summary`, { summary: "Met", decisions: "Go", actions: "Send quote" });
     expect((await p.page(`/meetings/${id}`)).html).toContain("Send quote");
-  });
-  it("publishes a profile only when asked", async () => {
-    const p = await signUp("Profile Co");
-    await p.ok("PATCH", "workspace/modules", { module: "profile", enabled: true });
-    const slug = `test-${Date.now()}`;
-    const v = { slug, published: false, headline: "Hello there", services: "", links: "" };
-    await p.ok("PUT", "profile", v);
-    const anon = new Person();
-    expect((await anon.page(`/p/${slug}`)).status).toBe(404);
-    await p.ok("PUT", "profile", { ...v, published: true });
-    expect((await anon.page(`/p/${slug}`)).html).toContain("Hello there");
-    expect(await anon.ok("GET", `public/profiles/${slug}/vcard`)).toContain("BEGIN:VCARD");
   });
 });

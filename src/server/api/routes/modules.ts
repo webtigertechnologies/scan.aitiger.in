@@ -1,17 +1,16 @@
 import { z } from "zod";
-import { vcard } from "@/lib/vcard";
 import { fromLocalInput } from "@/lib/when";
 import { randomInt } from "node:crypto";
 import { audit } from "../../audit";
 import type { Ctx } from "../../auth/session";
 import { db } from "../../db";
-import { badRequest, conflict, forbidden, notFound } from "../../errors";
+import { badRequest, forbidden, notFound } from "../../errors";
 import { getContact } from "../../services/contacts";
 import { readUpload, removeFiles, saveFile } from "../../services/files";
 import { attachRecording, getMeeting, requestSummary, saveSummary, setTranscript } from "../../services/meetings";
 import { nearby } from "../../services/nearby";
 import { createTask } from "../../services/tasks";
-import { api, open } from "../router";
+import { api } from "../router";
 
 const text = (max: number) => z.string().trim().max(max);
 const lines = (max: number) => z.preprocess((v) => (typeof v === "string" ? v.split("\n").map((s) => s.trim()).filter(Boolean) : v), z.array(text(max)).max(50));
@@ -60,33 +59,8 @@ api.del("meetings/:id", M, async ({ ctx, params }) => {
 // ───────── Nearby ─────────
 api.get("nearby", { feature: "nearby", limit: 20, query: z.object({ place: text(200).min(1, "Enter a place."), km: z.coerce.number().min(1).max(500).default(50) }) }, ({ ctx, query }) => nearby(ctx.orgId, query.place, query.km));
 
-// ───────── Digital profile ─────────
-const url = z.preprocess((v) => (v === "" ? null : v), z.string().max(500).refine((v) => /^https:\/\/[^\s]+\.[^\s]+/.test(v), "Links must start with https://.").nullish());
-api.put("profile", { feature: "profile", body: z.object({ slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{3,40}$/, "Use 3 to 40 letters, numbers or hyphens."), published: z.boolean().default(false), headline: text(150).default(""), bio: text(2000).default(""), phone: text(30).default(""), email: z.preprocess((v) => (v === "" ? null : v), z.email("Enter a valid email address.").nullish()), website: url, videoUrl: url, services: lines(150), links: lines(500) }) }, async ({ ctx, body }) => {
-  const links = body.links.map((l) => {
-    const m = /^(.+?)\s*\|\s*(https:\/\/\S+)$/.exec(l);
-    if (!m) throw badRequest(`Write each link as: Label | https://address. Check "${l}".`);
-    return { label: m[1]!, url: m[2]! };
-  });
-  const data = { ...body, links };
-  const taken = await db.digitalProfile.findUnique({ where: { slug: body.slug } });
-  if (taken && (taken.userId !== ctx.userId || taken.organisationId !== ctx.orgId)) throw conflict("That address is taken. Choose another.");
-  await db.digitalProfile.upsert({ where: { organisationId_userId: { organisationId: ctx.orgId, userId: ctx.userId } }, create: { ...data, organisationId: ctx.orgId, userId: ctx.userId }, update: data });
-});
-open.get("public/profiles/:slug/vcard", {}, async ({ params }) => {
-  const p = await publicProfile(params.slug!);
-  if (!p) throw notFound("Profile");
-  return new Response(vcard({ name: p.name, company: p.company, title: p.headline, website: p.website, phones: p.phone ? [p.phone] : [], emails: p.email ? [p.email] : [] }), { headers: { "content-type": "text/vcard; charset=utf-8", "content-disposition": `attachment; filename="${params.slug!.replace(/[^\w-]/g, "")}.vcf"` } });
-});
-export async function publicProfile(slug: string) {
-  const p = await db.digitalProfile.findUnique({ where: { slug }, include: { organisation: { select: { name: true, features: true, suspendedAt: true } } } });
-  if (!p?.published || p.organisation.suspendedAt || !(p.organisation.features as Record<string, boolean>).profile) return null;
-  const m = await db.membership.findUnique({ where: { organisationId_userId: { organisationId: p.organisationId, userId: p.userId } }, include: { user: { select: { name: true } } } });
-  if (m?.status !== "ACTIVE") return null;
-  return { ...p, name: m.user.name, company: p.organisation.name };
-}
-
 // ───────── Events: listed for everyone, edited only by the server's administrators ─────────
+const url = z.preprocess((v) => (v === "" ? null : v), z.string().max(500).refine((v) => /^https:\/\/[^\s]+\.[^\s]+/.test(v), "Links must start with https://.").nullish());
 const admin = (ctx: Ctx) => {
   if (!ctx.user.isPlatformAdmin) throw forbidden("Only the server's administrators can manage events.");
 };

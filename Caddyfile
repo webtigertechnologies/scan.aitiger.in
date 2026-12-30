@@ -1,8 +1,27 @@
-{$DOMAIN} {
+{
+	# A person's own card domain gets a certificate only after the app confirms it.
+	on_demand_tls {
+		ask http://web:3000/api/v1/public/domains/check
+	}
+}
+
+(app) {
 	encode zstd gzip
 	request_body {
 		max_size 45MB
 	}
 	header -Server
 	reverse_proxy web:3000
+}
+
+{$DOMAIN} {
+	import app
+}
+
+# Every other address: domains that people connected to their digital card.
+https:// {
+	tls {
+		on_demand
+	}
+	import app
 }

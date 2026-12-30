@@ -22,6 +22,7 @@ export default async function setup() {
     GOOGLE_CLIENT_ID: "test-client",
     GOOGLE_CLIENT_SECRET: "test-secret",
     TEST_PROVIDER_BASE_URL: mock.base,
+    DNS_SERVER: "127.0.0.1:3191",
     OBJECT_STORAGE_PATH: mkdtempSync(join(tmpdir(), "cardloop-test-")),
     WORKER_HEALTH_PORT: "3101",
     LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? "error",

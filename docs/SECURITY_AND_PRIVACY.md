@@ -22,8 +22,9 @@ With the default settings, card reading stays on your server.
 - **Super admin.** The only code that looks across workspaces for a person is in `src/server/services/platform.ts`. It returns account names and emails, counts and states, never contacts, messages, files or tokens. The right is given only by a command on the server and checked on every request. To everyone else the panel answers "not found". There is no way to sign in as a customer.
 - **Sign-in.** Passwords are hashed with Argon2id. Sessions are random, stored only as a hash, last 30 days, and use an `HttpOnly`, `SameSite=Lax`, `Secure` cookie. Changing the password signs out other devices. Attempts are limited by address and by account.
 - **Requests.** Input is checked on the server. A write must come from the app's own address. Pages use a strict content security policy with a new code on every request, and Meta's script is allowed only on the page that connects WhatsApp.
-- **Files.** The real type is read from the content, not the name. Sizes are limited. Files are never public, and are served only after a permission check.
+- **Files.** The real type is read from the content, not the name. Sizes are limited. Files are served only after a permission check. The one public kind is a picture or video on a published card, and card pictures are redrawn first, which removes hidden details such as the place.
 - **Outgoing webhooks.** Only public `https` addresses. The address is checked again at the moment of connecting, and redirects are not followed.
+- **Card domains.** A domain opens a card only after a DNS record proves who controls it. On such a domain visitors reach that card and none of the app's pages.
 - **CSV.** Cells that a spreadsheet could run as a formula are neutralised.
 - **Containers.** The app runs as a user without special rights. The databases are not reachable from outside.
 
@@ -50,7 +51,7 @@ Replace them once a year, and immediately when someone with access leaves.
 
 - **WhatsApp.** Opt-in is recorded with who, when and how. Templates to people who have not written recently need it. `STOP` works at once and overrides an earlier opt-in.
 - **Meetings.** A recording or transcript can be added only after someone records that the participants agreed. The meeting can have a deletion date.
-- **Digital profile.** Private until its owner publishes it. Only a view count is kept, not who looked.
+- **Digital cards.** Private until the owner publishes. Only a view count is kept, not who looked. The inquiry form says who receives the details. An inquiry is not a WhatsApp opt-in.
 - **Nearby contacts.** Off until an admin turns it on. Only a rounded city position is stored.
 
 ## How long data is kept

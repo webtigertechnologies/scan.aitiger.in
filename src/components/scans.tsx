@@ -6,7 +6,7 @@ import { call, messageOf } from "./client";
 import { Field } from "./ui";
 
 /** Phone photos are often over the upload limit, so big ones are scaled in the browser first. */
-async function shrink(f: File): Promise<File> {
+export async function shrink(f: File): Promise<File> {
   if (f.size < 2_000_000 || !/^image\/(jpeg|png|webp)$/.test(f.type)) return f;
   const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }).catch(() => null);
   if (!bmp) return f;

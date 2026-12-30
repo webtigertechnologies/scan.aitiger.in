@@ -56,6 +56,9 @@ const schema = z.object({
   MAPS_PROVIDER: z.enum(["none", "google", "nominatim"]).default("none"),
   MAPS_API_KEY: optional,
 
+  /** Checks people's own card domains against this DNS server instead of the system's. */
+  DNS_SERVER: optional,
+
   PAYMENT_PROVIDER: z.enum(["none"]).default("none"),
 
   /** Lets the automated tests point Meta and Google calls at a local stand-in. The app shows a warning banner while set. */

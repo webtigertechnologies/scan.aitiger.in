@@ -26,7 +26,7 @@ export default async function Shell({ children }: { children: React.ReactNode })
         <Link href="/" className="logo"><Logo />{env().APP_NAME}</Link>
         <Nav
           groups={[
-            { items: [{ href: "/", label: "Today" }, { href: "/scans", label: "Card scans", count: review }, { href: "/contacts", label: "Contacts" }, { href: "/tasks", label: "Follow-ups", count: overdue }, { href: "/inbox", label: "WhatsApp inbox", count: unread }] },
+            { items: [{ href: "/", label: "Today" }, { href: "/scans", label: "Card scans", count: review }, { href: "/contacts", label: "Contacts" }, { href: "/tasks", label: "Follow-ups", count: overdue }, { href: "/inbox", label: "WhatsApp inbox", count: unread }, { href: "/profile", label: "My profile" }] },
             { title: "Manage", items: [{ href: "/templates", label: "Templates" }, { href: "/reports", label: "Reports" }, { href: "/team", label: "Team" }, { href: "/integrations", label: "Integrations" }, ...(c.can("ADMIN") ? [{ href: "/jobs", label: "Background jobs" }] : []), { href: "/settings", label: "Settings" }] },
             ...(extra.length ? [{ title: "Extras", items: extra }] : []),
             ...(c.user.isPlatformAdmin ? [{ title: "Service", items: [{ href: "/admin", label: "Super admin" }] }] : []),

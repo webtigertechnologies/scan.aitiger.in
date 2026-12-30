@@ -3,13 +3,43 @@
  * app calls. It checks what a real server would check: that a token may use a
  * number, that a template exists, that required fields are present.
  */
+import { createSocket } from "node:dgram";
 import { createServer, type IncomingMessage } from "node:http";
 
 type Json = Record<string, unknown>;
 type Tpl = { id: string; name: string; language: string; status: string; category: string; components: Json[]; parameter_format: string };
 export type Hit = { method: string; path: string; token: string | null; body: Json | null; proof: boolean };
 
+/** Answers TXT, A and AAAA questions from `records`, and "no such name" for the rest. */
+function startDns(port: number, records: Map<string, string[]>) {
+  const s = createSocket("udp4");
+  s.on("message", (q, from) => {
+    const labels: string[] = [];
+    let i = 12;
+    while (q[i]) { labels.push(q.subarray(i + 1, i + 1 + q[i]!).toString()); i += q[i]! + 1; }
+    const type = q.readUInt16BE(i + 1);
+    const all = records.get(labels.join(".").toLowerCase());
+    const ip = /^\d+\.\d+\.\d+\.\d+$/;
+    const found = (all ?? []).filter((v) => (type === 16 ? !ip.test(v) : type === 1 && ip.test(v)));
+    const head = Buffer.from(q.subarray(0, i + 5));
+    head.writeUInt16BE(all ? 0x8180 : 0x8183, 2);
+    head.writeUInt16BE(found.length, 6);
+    head.writeUInt32BE(0, 8);
+    const answers = found.map((v) => {
+      const data = type === 16 ? Buffer.concat([Buffer.from([v.length]), Buffer.from(v)]) : Buffer.from(v.split(".").map(Number));
+      const h = Buffer.from([0xc0, 12, 0, type, 0, 1, 0, 0, 0, 1, 0, 0]);
+      h.writeUInt16BE(data.length, 10);
+      return Buffer.concat([h, data]);
+    });
+    s.send(Buffer.concat([head, ...answers]), from.port, from.address);
+  });
+  s.bind(port, "127.0.0.1");
+  return s;
+}
+
 export function startMock(port: number) {
+  const names = new Map<string, string[]>();
+  const dns = startDns(port + 1, names);
   const base = `http://localhost:${port}`;
   let n = 100;
   const log: Hit[] = [];
@@ -151,6 +181,7 @@ export function startMock(port: number) {
       const f = body as { path: string; times: number; status: number; body: Json | null };
       return fail.set(f.path, f), send(200, {});
     }
+    if (first === "_dns") return names.set((body as { name: string }).name, (body as { values: string[] }).values), send(200, {});
     if (first === "_media") {
       const id = `in${++n}`;
       return media.set(id, { data: raw, mime: type, phone: path }), send(200, { id });
@@ -174,5 +205,5 @@ export function startMock(port: number) {
     const r = first?.startsWith("v") ? meta(req.method!, path, url.searchParams, token, body, raw, type) : google(req.method!, first!, path, body, new URLSearchParams(raw.toString()));
     send(r.status ?? 200, r.body);
   });
-  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => server.close() })));
+  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => (server.close(), dns.close()) })));
 }

@@ -37,7 +37,7 @@ export default async function Page({ searchParams }: PageProps<"/settings">) {
       <Head title="Settings" />
       <datalist id="zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
       <div className="half two">
-        <Card title="Your profile">
+        <Card title="Your account">
           <ActionForm to="me" method="PATCH" done="Saved.">
             <div className="fields"><Field label="Name"><input name="name" defaultValue={user.name} required /></Field>{zone(user.timezone)}<Field label="Date format"><select name="locale" defaultValue={user.locale}>{Object.entries(LOCALES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field></div>
             <h3>Tell me about reminders</h3>
