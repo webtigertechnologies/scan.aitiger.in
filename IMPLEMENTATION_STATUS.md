@@ -42,7 +42,7 @@ Last updated: 30 December 2026
 | Translating cards | One test against a **stand-in** for Anthropic. Never run on a real card. |
 | SMTP from `.env`, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
-Test totals: 108 unit tests and 134 full-app tests.
+Test totals: 108 unit tests and 135 full-app tests.
 
 ## Needed from the owner
 

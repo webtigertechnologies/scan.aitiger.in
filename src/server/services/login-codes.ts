@@ -1,6 +1,7 @@
 import { prettyMobile, RESEND_AFTER } from "@/lib/mobile";
 import type { CodePurpose } from "@/generated/prisma/enums";
 import type { Admin } from "../auth/session";
+import { cardNumber } from "../apps";
 import { graph, MetaError, type MetaTemplate } from "../adapters/meta/graph";
 import { decrypt, encrypt, hashToken, safeEqual, sixDigits } from "../crypto";
 import { db } from "../db";
@@ -16,7 +17,7 @@ import { record } from "./platform";
  * and are never used here.
  */
 
-const MINUTES = 5;
+const MINUTES = 5; // unless the template tells people something else
 const TRIES = 5;
 /** The number in use, and a new one that still has to pass its test. */
 const LIVE = "company";
@@ -49,12 +50,14 @@ export async function sendCode(phone: string, purpose: CodePurpose, userId?: str
     if (!(await withinLimit(`code:hour:${k}`, 5, 3600)) || !(await withinLimit(`code:day:${k}`, 10, 86400))) throw new AppError(429, "rate_limited", "Too many codes were sent to this number. Try again later.");
   }
   const code = test ?? sixDigits();
-  const row = await db.loginCode.create({ data: { phone, purpose, userId, codeHash: "", expiresAt: new Date(Date.now() + MINUTES * 60_000) } });
+  const which = purpose === "TEST" ? DRAFT : LIVE;
+  const minutes = test ? MINUTES : ((await db.loginSender.findUnique({ where: { id: which }, select: { codeMinutes: true } }))?.codeMinutes ?? MINUTES);
+  const row = await db.loginCode.create({ data: { phone, purpose, userId, codeHash: "", expiresAt: new Date(Date.now() + minutes * 60_000) } });
   await db.loginCode.update({ where: { id: row.id }, data: { codeHash: hashOf(row.id, code) } });
   // A public site does not show the code to every visitor.
   if (test) return onLocalhost() ? { id: row.id, test: true, testCode: test } : { id: row.id, test: true };
   try {
-    await deliver(phone, code, purpose === "TEST" ? DRAFT : LIVE);
+    await deliver(phone, code, which);
   } catch (e) {
     await db.loginCode.delete({ where: { id: row.id } });
     // Meta's own words help an administrator who is testing. Everyone else gets a way forward.
@@ -87,7 +90,7 @@ async function deliver(phone: string, code: string, which: string) {
       to: phone.slice(1),
       type: "template",
       // Meta wants the code twice: in the text and in the button that copies it.
-      template: { name: s.templateName, language: { code: s.templateLanguage }, components: [{ type: "body", parameters: text }, { type: "button", sub_type: "url", index: "0", parameters: text }] },
+      template: { name: s.templateName, language: { code: s.templateLanguage }, components: [{ type: "body", parameters: s.supportContact ? [...text, { type: "text", text: s.supportContact }] : text }, { type: "button", sub_type: "url", index: "0", parameters: text }] },
     }, s.appSecretEnc ? decrypt(s.appSecretEnc, SECRET) : null);
   } catch (e) {
     // It may still arrive, so the person should be able to type it.
@@ -101,19 +104,43 @@ async function deliver(phone: string, code: string, which: string) {
 
 // ───────── The company number ─────────
 
-export type SenderAccess = { wabaId: string; token: string; appSecret?: string };
+export type SenderAccess = { wabaId: string; token?: string; appSecret?: string };
 
-/** One value in the text and one button, as Meta makes them for one-time codes. */
-const isCodeTemplate = (t: MetaTemplate) => t.category.toUpperCase() === "AUTHENTICATION" && t.status === "APPROVED" && t.components.some((c) => c.type.toUpperCase() === "BUTTONS" && c.buttons?.length === 1);
+/**
+ * What a template for one-time codes needs, or null when it cannot send them.
+ * Meta makes these texts itself: the code, then possibly a support contact.
+ */
+export function codeTemplate(t: Pick<MetaTemplate, "category" | "status" | "components">): { needsContact: boolean; minutes: number } | null {
+  const part = (type: string) => t.components.find((c) => c.type.toUpperCase() === type);
+  const button = part("BUTTONS")?.buttons;
+  const places = new Set(part("BODY")?.text?.match(/\{\{\w+\}\}/g)).size;
+  if (t.category.toUpperCase() !== "AUTHENTICATION" || t.status !== "APPROVED" || button?.length !== 1 || places < 1 || places > 2) return null;
+  const said = Number(/[?&]code_expiration_minutes=(\d+)/.exec(button[0]!.url ?? "")?.[1] ?? MINUTES);
+  // A code that stays valid for long is easier to misuse, whatever the template says.
+  return { needsContact: places === 2, minutes: Math.min(Math.max(said, 1), 10) };
+}
+
+/** An empty token means the one already saved for this account, here or for the cards. */
+async function complete(i: SenderAccess) {
+  if (i.token) return { ...i, token: i.token };
+  const card = await cardNumber();
+  const known = (await senderAccess(i.wabaId)) ?? (card?.wabaId === i.wabaId ? card : null);
+  if (!known) throw badRequest("Enter the access token.");
+  return { wabaId: i.wabaId, token: known.token, appSecret: i.appSecret || known.appSecret };
+}
 
 /** Asks Meta what this access can use. Nothing is stored. */
-export async function checkSender(i: SenderAccess) {
+export async function checkSender(typed: SenderAccess) {
+  const i = await complete(typed);
   try {
     const proof = i.appSecret || null;
     const [phones, templates] = await Promise.all([graph.phones(i.wabaId, i.token, proof), graph.templates(i.wabaId, i.token, proof)]);
     return {
       phones: phones.map((p) => ({ id: p.id, number: p.display_phone_number ?? p.id, name: p.verified_name ?? null, ready: p.status === "CONNECTED" })),
-      templates: templates.filter(isCodeTemplate).map((t) => ({ name: t.name, language: t.language })),
+      templates: templates.flatMap((t) => {
+        const needs = codeTemplate(t);
+        return needs ? [{ name: t.name, language: t.language, ...needs }] : [];
+      }),
     };
   } catch (e) {
     if (e instanceof MetaError) throw new AppError(502, "meta_error", `Meta: ${e.message}`);
@@ -122,15 +149,19 @@ export async function checkSender(i: SenderAccess) {
 }
 
 /** Saved beside the number in use, which goes on sending until the new one has passed its test and is started. */
-export async function saveSender(a: Admin, i: SenderAccess & { phoneNumberId: string; templateName: string; templateLanguage: string }) {
+export async function saveSender(a: Admin, typed: SenderAccess & { phoneNumberId: string; templateName: string; templateLanguage: string; supportContact?: string }) {
+  const i = { ...typed, ...(await complete(typed)) };
   const found = await checkSender(i);
   const phone = found.phones.find((p) => p.id === i.phoneNumberId);
   if (!phone) throw badRequest("That number does not belong to this WhatsApp Business Account.");
-  if (!found.templates.some((t) => t.name === i.templateName && t.language === i.templateLanguage)) throw badRequest("Choose an approved authentication template.");
+  const template = found.templates.find((t) => t.name === i.templateName && t.language === i.templateLanguage);
+  if (!template) throw badRequest("Choose an approved authentication template.");
+  if (template.needsContact && !i.supportContact) throw badRequest("This template tells people whom to contact. Enter your customer care number.");
   const data = {
     wabaId: i.wabaId, phoneNumberId: phone.id, displayNumber: phone.number, verifiedName: phone.name,
     tokenEnc: encrypt(i.token, TOKEN), appSecretEnc: i.appSecret ? encrypt(i.appSecret, SECRET) : null,
-    templateName: i.templateName, templateLanguage: i.templateLanguage, testedAt: null, lastError: null, lastErrorAt: null,
+    templateName: i.templateName, templateLanguage: i.templateLanguage,
+    supportContact: template.needsContact ? i.supportContact! : null, codeMinutes: template.minutes, testedAt: null, lastError: null, lastErrorAt: null,
   };
   await db.$transaction(async (tx) => {
     // A code sent with the old settings must not prove the new ones.
@@ -148,7 +179,7 @@ export async function senderAccess(wabaId: string) {
 
 /** For screens. Never holds the stored access. */
 export async function getSenders() {
-  const rows = await db.loginSender.findMany({ select: { id: true, wabaId: true, phoneNumberId: true, displayNumber: true, verifiedName: true, templateName: true, templateLanguage: true, testedAt: true, lastError: true, lastErrorAt: true } });
+  const rows = await db.loginSender.findMany({ select: { id: true, wabaId: true, phoneNumberId: true, displayNumber: true, verifiedName: true, templateName: true, templateLanguage: true, supportContact: true, testedAt: true, lastError: true, lastErrorAt: true } });
   return { live: rows.find((r) => r.id === LIVE) ?? null, draft: rows.find((r) => r.id === DRAFT) ?? null };
 }
 
