@@ -137,7 +137,7 @@ describe("the company number", () => {
     await admin.ok("POST", "platform/login-sender/test/verify", { id, code });
     expect((await begin(new Person(), number())).testCode).toBe(TEST); // the draft sends nothing yet
     await admin.ok("POST", "platform/login-sender/start");
-    const seen = JSON.stringify((await admin.ok("GET", "platform/login-sender")).data) + (await admin.page("/admin/sign-in")).html;
+    const seen = JSON.stringify((await admin.ok("GET", "platform/login-sender")).data) + (await admin.page("/admin/settings/sign-in")).html;
     expect(seen).not.toContain(access.token);
     expect(seen).not.toMatch(/tokenEnc|appSecretEnc/);
     // This account's own app secret was not given, so the server's must not be used to sign the calls.
@@ -160,7 +160,7 @@ describe("the company number", () => {
     const r = await new Person().call("POST", "auth/code", { phone: number() });
     expect(r.status).toBe(502);
     expect(r.body.error.message).not.toContain("Recipient");
-    expect((await admin.page("/admin/sign-in")).html).toContain("Recipient cannot be reached");
+    expect((await admin.page("/admin/settings/sign-in")).html).toContain("Recipient cannot be reached");
     await begin(new Person(), number());
     expect((await admin.ok("GET", "platform/login-sender")).data.live.lastError).toBeNull();
   });

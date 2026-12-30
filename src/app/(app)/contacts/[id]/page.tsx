@@ -6,7 +6,6 @@ import { SelfieMaker } from "@/components/selfie";
 import { ReadyMessages } from "@/components/settings-forms";
 import { TaskDone, TaskForm } from "@/components/tasks";
 import { Badge, Card, Empty, Field, Head, words } from "@/components/ui";
-import { emailConfigured } from "@/server/adapters/email";
 import { db } from "@/server/db";
 import { pageCtx, search } from "@/server/page";
 import { nameMap, teamOptions } from "@/server/services/accounts";
@@ -60,7 +59,8 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
         <Badge s={x.leadStatus} />
         {edit && <Link className="btn primary" href={`/contacts/${x.id}/edit`}>Edit</Link>}
         {edit && (phones.length > 0 || chats.length > 0) && (chats[0] ? <Link className="btn" href={`/inbox?c=${chats[0].id}`}>Open WhatsApp chat</Link> : <StartChat contactId={x.id} />)}
-        {edit && mails.length > 0 && (mailbox ? true : emailConfigured()) && <Modal label="Email" title={`Email ${x.name}`}><EmailForm id={x.id} emails={mails.map((m) => m.normalized)} templates={templates} files={files.filter((f) => f.kind !== "card")} vars={vars as Record<string, string>} /></Modal>}
+        {edit && mails.length > 0 && !mailbox && <Link className="btn" href="/settings/email">Connect your email</Link>}
+        {edit && mails.length > 0 && mailbox && <Modal label="Email" title={`Email ${x.name}`}><EmailForm id={x.id} emails={mails.map((m) => m.normalized)} templates={templates} files={files.filter((f) => f.kind !== "card")} vars={vars as Record<string, string>} /></Modal>}
         <a className="btn" href={`/api/v1/contacts/${x.id}/vcard`} download>Save to phone</a>
       </Head>
       {s.saved ? <div className="note good row between"><span role="status">Contact saved. Stay in touch:</span><span className="row">{share}</span></div> : share && <div className="row">{share}</div>}

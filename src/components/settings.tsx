@@ -42,6 +42,9 @@ export function Row({ icon, title, sub, status, href, children }: { icon: IconNa
   return <li><Link className="setrow" href={href}><Icon name={icon} />{text}{status && <span className="setstate">{status}</span>}<svg className="go" viewBox="0 0 8 14" width="8" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M1 1l6 6-6 6" /></svg></Link></li>;
 }
 
+/** Shown where a customer would connect, until an administrator has entered the company's app. */
+export const NotOpen = ({ what, tab, admin }: { what: string; tab: string; admin: boolean }) => <p className="note warn">{what} is not open yet.{admin ? <> You run this app, so you can <Link href={`/admin/settings/${tab}`}>set it up in Super admin</Link>.</> : " The people who run this app still have to switch it on."}</p>;
+
 /** Frame of every page below Settings. */
 export const SubPage = ({ title, sub, action, children, wide }: { title: string; sub?: ReactNode; action?: ReactNode; children: ReactNode; wide?: boolean }) => (
   <div className={`stack-l ${wide ? "" : "narrow"}`}>

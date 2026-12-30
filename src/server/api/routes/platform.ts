@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { deletePlan, getWorkspace, listLog, listPeople, listPlans, listWorkspaces, overview, reactivate, savePlan, setPlan, signOutPerson, suspend } from "../../services/platform";
 import { checkSender, confirmTest, getSenders, removeSender, saveSender, startSender, testSender } from "../../services/login-codes";
+import { billingInput, emailWorkspace, getApps, googleInput, mailInput, metaInput, microsoftInput, removeApp, saveGoogle, saveMail, saveMeta, saveMicrosoft, testMail } from "../../services/platform-apps";
+import { readUpload } from "../../services/files";
 import { mobile, typedCode } from "./auth";
 import { pageOf, paging, platform } from "../router";
 
@@ -44,3 +46,16 @@ platform.post("platform/login-sender/test", { body: z.object({ phone: mobile }) 
 platform.post("platform/login-sender/test/verify", { body: typedCode }, ({ ctx, body }) => confirmTest(ctx, body.id, body.code));
 platform.post("platform/login-sender/start", {}, ({ ctx }) => startSender(ctx));
 platform.del("platform/login-sender/:which", {}, ({ ctx, params }) => removeSender(ctx, params.which!));
+
+// The company's own apps and email address. Secrets are never sent back.
+platform.get("platform/apps", {}, async () => ({ data: await getApps() }));
+platform.put("platform/apps/google", { body: googleInput }, ({ ctx, body }) => saveGoogle(ctx, body));
+platform.put("platform/apps/microsoft", { body: microsoftInput }, ({ ctx, body }) => saveMicrosoft(ctx, body));
+platform.put("platform/apps/meta", { body: metaInput }, ({ ctx, body }) => saveMeta(ctx, body));
+platform.put("platform/apps/mail", { body: mailInput }, ({ ctx, body }) => saveMail(ctx, body));
+platform.post("platform/apps/mail/test", { body: z.object({ to: z.string().trim().pipe(z.email("Enter an email address.").max(254)) }) }, ({ ctx, body }) => testMail(ctx, body.to));
+platform.del("platform/apps/:key", {}, ({ ctx, params }) => removeApp(ctx, params.key!));
+platform.post("platform/workspaces/:id/email", { rawBody: true }, async ({ ctx, params, req }) => {
+  const { form, file } = await readUpload(req);
+  return emailWorkspace(ctx, params.id!, billingInput.parse(Object.fromEntries([...form].filter(([, v]) => typeof v === "string"))), file);
+});

@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ActionForm, call, Copy, messageOf } from "./client";
 import { MobileField } from "./mobile";
+import { GoogleMark } from "./brand";
 import { Field } from "./ui";
 
 export function InviteForm({ roles }: { roles: string[] }) {
@@ -24,7 +25,7 @@ export function RoleSelect({ id, role, roles }: { id: string; role: string; role
 }
 export function GoogleConnect({ provider, label }: { provider: string; label: string }) {
   const [error, setError] = useState("");
-  return <span className="row"><button type="button" className="btn primary sm" onClick={() => call<{ url: string }>("POST", `integrations/google/${provider}/connect`).then((r) => location.assign(r.url), (e) => setError(messageOf(e)))}>{label}</button>{error && <span className="small" role="alert">{error}</span>}</span>;
+  return <span className="row"><button type="button" className="btn brand" onClick={() => call<{ url: string }>("POST", `integrations/google/${provider}/connect`).then((r) => location.assign(r.url), (e) => setError(messageOf(e)))}><GoogleMark />{label}</button>{error && <span className="small" role="alert">{error}</span>}</span>;
 }
 export function WebhookForm({ events }: { events: readonly string[] }) {
   const [secret, setSecret] = useState("");

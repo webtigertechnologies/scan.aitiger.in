@@ -133,6 +133,18 @@ model LoginSender {
   updatedAt        DateTime  @updatedAt
 }
 
+/// An outside service that a server administrator set up in the panel: google, microsoft, meta or mail. It wins over .env.
+model PlatformApp {
+  id          String    @id
+  /// What may be shown on screen.
+  config      Json
+  /// The secrets as JSON, encrypted.
+  secretEnc   String
+  lastError   String?
+  lastErrorAt DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
 enum OrgKind {
   INDIVIDUAL
   TEAM
@@ -144,6 +156,8 @@ model Organisation {
   kind                 OrgKind   @default(INDIVIDUAL)
   timezone             String    @default("Asia/Kolkata")
   defaultCountry       String    @default("IN")
+  /// Where invoices and account notices go. Null uses the owner's address, if there is one.
+  billingEmail         String?
   /// Days to keep WhatsApp messages. Null keeps them until deleted.
   messageRetentionDays Int?
   /// Days to keep card images and other media after capture. Null keeps them.
@@ -1027,14 +1041,14 @@ model Mailbox {
   id             String       @id @default(cuid(2))
   organisationId String
   userId         String
-  /// smtp | microsoft
+  /// smtp | microsoft | google
   kind           String
   address        String
   fromName       String
   host           String?
   port           Int?
   username       String?
-  /// SMTP password or Microsoft refresh token, encrypted.
+  /// SMTP password or refresh token, encrypted.
   secretEnc      String
   status         String       @default("CONNECTED")
   statusReason   String?

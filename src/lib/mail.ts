@@ -8,6 +8,8 @@ export const MAIL_PROVIDERS = {
   other: { name: "Another mail server", host: "", password: "Password", help: "Your email company calls these the SMTP or outgoing mail settings.", link: "" },
 } as const;
 export type MailProvider = keyof typeof MAIL_PROVIDERS;
+/** People connect Gmail by signing in at Google, so it is not offered with a password. The company's own address may still use one. */
+export const OWN_PROVIDERS = Object.fromEntries(Object.entries(MAIL_PROVIDERS).filter(([k]) => k !== "gmail")) as Omit<typeof MAIL_PROVIDERS, "gmail">;
 export const DEFAULT_AUTO_EMAIL = {
   subject: "Good to meet you, {{contact.first_name}}",
   body: "Hi {{contact.first_name}},\n\nIt was good to meet you. Here are my contact details: {{card.link}}\n\nBest regards,\n{{sender.name}}",

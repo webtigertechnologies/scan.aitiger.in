@@ -5,7 +5,7 @@ import { AppError, badRequest } from "../../errors";
 import { withinLimit } from "../../redis";
 import { clientIp } from "../../auth/session";
 import { readUpload } from "../../services/files";
-import { autoInput, connectSmtp, disconnectMailbox, finishMicrosoft, mailboxInput, microsoftState, optOut, saveAuto, sendTest } from "../../services/mailbox";
+import { autoInput, connectSmtp, disconnectMailbox, finishMicrosoft, gmailUrl, mailboxInput, microsoftState, optOut, saveAuto, sendTest } from "../../services/mailbox";
 import { frameInput, prefsInput, saveFrame, saveFrameImage, savePrefs } from "../../services/prefs";
 import { answerSupport, askSupport, setAi } from "../../services/support";
 import { api, open, platform } from "../router";
@@ -25,7 +25,8 @@ api.post("mailbox", { limit: 8, body: mailboxInput }, ({ ctx, body }) => connect
 api.del("mailbox", {}, ({ ctx }) => disconnectMailbox(ctx));
 api.put("mailbox/auto", { body: autoInput }, ({ ctx, body }) => saveAuto(ctx, body));
 api.post("mailbox/test", { limit: 5 }, ({ ctx }) => sendTest(ctx));
-api.post("mailbox/microsoft/connect", {}, async ({ ctx }) => ({ url: microsoftUrl(microsoftState(ctx)) }));
+api.post("mailbox/google/connect", {}, async ({ ctx }) => ({ url: await gmailUrl(ctx) }));
+api.post("mailbox/microsoft/connect", {}, async ({ ctx }) => ({ url: await microsoftUrl(microsoftState(ctx)) }));
 api.get("mailbox/microsoft/callback", { role: "MEMBER" }, async ({ ctx, req }) => {
   const q = new URL(req.url).searchParams;
   const back = (k: string, v: string) => Response.redirect(`${env().APP_URL}/settings/email?${k}=${encodeURIComponent(v)}`, 303);

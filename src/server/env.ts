@@ -19,6 +19,7 @@ const schema = z.object({
   /** A fixed sign-in code for trying the app without WhatsApp. Only a copy on localhost uses it: see testLoginCode. */
   LOGIN_TEST_CODE: z.preprocess((v) => (v === "" ? undefined : v), z.string().regex(/^\d{6}$/, "must be six digits").optional()),
 
+  /** Meta, Google, Microsoft and SMTP can also be set in the admin panel, which wins. See apps.ts. */
   META_APP_ID: optional,
   META_APP_SECRET: optional,
   META_EMBEDDED_SIGNUP_CONFIG_ID: optional,
@@ -86,22 +87,9 @@ export function env(): Env {
   return (cached = parsed.data);
 }
 
-export const metaConfigured = () => {
-  const e = env();
-  return Boolean(e.META_APP_ID && e.META_APP_SECRET && e.META_EMBEDDED_SIGNUP_CONFIG_ID && e.META_WEBHOOK_VERIFY_TOKEN);
-};
-
 /**
  * The fixed sign-in code, or null. With a fixed code anyone could open any
  * account, so the setting is ignored unless the app's own address is localhost.
  * A public site cannot work around that: every write must come from APP_URL.
  */
 export const testLoginCode = (e: Pick<Env, "APP_URL" | "LOGIN_TEST_CODE"> = env()) => (["localhost", "127.0.0.1"].includes(new URL(e.APP_URL).hostname) ? (e.LOGIN_TEST_CODE ?? null) : null);
-
-/** Names only, so a setup screen can say exactly what is missing. */
-export const missingMeta = () => {
-  const e = env();
-  return (["META_APP_ID", "META_APP_SECRET", "META_EMBEDDED_SIGNUP_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"] as const).filter((k) => !e[k]);
-};
-export const microsoftConfigured = () => Boolean(env().MICROSOFT_CLIENT_ID && env().MICROSOFT_CLIENT_SECRET);
-export const googleConfigured = () => Boolean(env().GOOGLE_CLIENT_ID && env().GOOGLE_CLIENT_SECRET);

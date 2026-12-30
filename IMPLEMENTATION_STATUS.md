@@ -33,11 +33,11 @@ Last updated: 30 December 2026
 | Backup, restore, key rotation | Run on real data. After deliberate damage the restore matched the original. |
 | My profile: digital card, public page, inquiries | Automated tests, and by hand in a browser at desktop and phone size |
 | Own domain for a card | Tested with a **stand-in for DNS** and with Caddy using a local certificate. **No real domain has been connected.** |
-| Own mailbox (password and Microsoft sign-in), email after a scan, HubSpot, Zoho CRM, Salesforce | Automated tests against **local stand-ins**. No real mailbox or CRM has been connected. |
+| Own mailbox (password, Google and Microsoft sign-in), the company apps and email in Super admin > Settings, email after a scan, HubSpot, Zoho CRM, Salesforce | Automated tests against **local stand-ins**. No real mailbox or CRM has been connected. |
 | Sign-in with a mobile number, invitations by number, sign-in links from the server, company number for codes | Automated tests with the fixed test code and against a **local stand-in** for Meta, and by hand in a browser. **No code was ever sent on real WhatsApp.** |
 | Preferences, selfie frame, Excel import, visits, enquiries, support chat, light and dark | Automated tests, and by hand in a browser at desktop and phone size |
 | Translating cards | One test against a **stand-in** for Anthropic. Never run on a real card. |
-| Server SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
+| SMTP from `.env`, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
 Test totals: 93 unit tests and 94 full-app tests.
 
@@ -70,6 +70,7 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 - Signing in with numbers from outside India
 - Two-step sign-in (only prepared in the data model)
 - Collecting email bounces that arrive later
+- Making invoices, or sending invoice and payment emails by themselves. An administrator sends them by hand.
 - Creating templates with media headers, and carousel, authentication, flow or catalogue templates
 - Reading changes back from Google Sheets or importing events from Google Calendar
 - Reading changes back from HubSpot, Zoho CRM or Salesforce

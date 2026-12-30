@@ -1,4 +1,5 @@
 "use client";
+import { FacebookMark } from "./brand";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -341,7 +342,7 @@ export function ConnectWhatsApp({ appId, configId, graphVersion, version }: { ap
   };
   return (
     <div className="stack">
-      <div className="row"><button type="button" className="btn primary" disabled={!ready || Boolean(state.busy)} onClick={start}>{ready ? "Continue with Meta" : state.error ? "Meta is unavailable" : "Loading Meta…"}</button></div>
+      <div className="row"><button type="button" className="btn fb" disabled={!ready || Boolean(state.busy)} onClick={start}><FacebookMark />{ready ? "Login with Facebook" : state.error ? "Meta is unavailable" : "Loading Meta…"}</button></div>
       {state.busy && <p className="note" role="status">{state.busy}</p>}
       {state.error && <p className="note bad" role="alert">{state.error}</p>}
     </div>

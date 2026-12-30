@@ -13,7 +13,7 @@ export default async function Page({ searchParams }: PageProps<"/open">) {
     <div className="stack-l">
       <h2 className="gate-title">Sign in as {row.user.name}</h2>
       <p>This link works once.</p>
-      <ActionForm to="auth/link" extra={{ token }} submit="Sign in" next={row.user.phone ? "/" : row.user.isPlatformAdmin ? "/admin/sign-in" : "/settings/account"} />
+      <ActionForm to="auth/link" extra={{ token }} submit="Sign in" next={row.user.phone ? "/" : row.user.isPlatformAdmin ? "/admin/settings/sign-in" : "/settings/account"} />
     </div>
   );
 }

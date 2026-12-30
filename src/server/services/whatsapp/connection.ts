@@ -3,7 +3,8 @@ import { graph, MetaError } from "../../adapters/meta/graph";
 import { audit, type Actor } from "../../audit";
 import { decrypt, encrypt, hashToken, randomToken, sixDigits } from "../../crypto";
 import { db } from "../../db";
-import { env, metaConfigured, missingMeta } from "../../env";
+import { metaApp } from "../../apps";
+import { env } from "../../env";
 import { AppError, badRequest, conflict, notConfigured, notFound } from "../../errors";
 import { log } from "../../logger";
 import { enqueue } from "../../queues";
@@ -19,11 +20,11 @@ export function tokenOf(c: Pick<WhatsAppConnection, "organisationId" | "wabaId" 
 
 /** What the browser needs to open Meta's window. Holds no secret. */
 export async function startOnboarding(a: Actor) {
-  if (!metaConfigured()) throw notConfigured(`WhatsApp cannot be connected yet. The server is missing: ${missingMeta().join(", ")}.`);
+  const m = await metaApp();
+  if (!m) throw notConfigured("Connecting WhatsApp is not open yet. The people who run this app still have to set it up.");
   const state = randomToken();
   await db.whatsAppOnboarding.create({ data: { organisationId: a.orgId, userId: a.userId!, stateHash: hashToken(state), expiresAt: new Date(Date.now() + 60 * 60_000) } });
-  const e = env();
-  return { state, appId: e.META_APP_ID!, configId: e.META_EMBEDDED_SIGNUP_CONFIG_ID!, graphVersion: e.META_GRAPH_API_VERSION, signupVersion: e.META_EMBEDDED_SIGNUP_VERSION };
+  return { state, appId: m.appId, configId: m.configId, graphVersion: env().META_GRAPH_API_VERSION, signupVersion: m.signupVersion };
 }
 
 export async function recordOnboardingExit(a: Actor, i: { state: string; step?: string; error?: string }) {

@@ -35,7 +35,7 @@ export default async function setup() {
   const { Client } = await import("pg");
   const pg = new Client({ connectionString: env.DATABASE_URL });
   await pg.connect();
-  await pg.query('TRUNCATE "User", "Organisation", "WebhookEvent", "Event", "Referral", "Plan", "LoginCode", "LoginSender" CASCADE');
+  await pg.query('TRUNCATE "User", "Organisation", "WebhookEvent", "Event", "Referral", "Plan", "LoginCode", "LoginSender", "PlatformApp" CASCADE');
   await pg.end();
   const { Redis } = await import("ioredis");
   const r = new Redis(env.REDIS_URL!);

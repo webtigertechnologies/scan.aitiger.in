@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CRM_FORMS } from "@/lib/crm";
-import { MAIL_PROVIDERS, type MailProvider } from "@/lib/mail";
+import { OWN_PROVIDERS } from "@/lib/mail";
 import { applyCase, fillMessage, MESSAGE_VARIABLES, type MessageVars, NAME_CASES, NAME_FORMATS, type NameCase, nameFor, type NameFormat, type ReadyMessage } from "@/lib/prefs";
 import { ActionForm, call, messageOf } from "./client";
 import { Field } from "./ui";
@@ -99,12 +99,12 @@ export function ReadyMessages({ messages, vars, phones }: { messages: ReadyMessa
 }
 
 export function MailboxForm({ address, name }: { address: string; name: string }) {
-  const [p, setP] = useState<MailProvider>("gmail");
-  const m = MAIL_PROVIDERS[p];
+  const [p, setP] = useState<keyof typeof OWN_PROVIDERS>("hostinger");
+  const m = OWN_PROVIDERS[p];
   return (
     <ActionForm to="mailbox" submit="Connect" busy="Checking with the mail server…" done="Connected.">
-      <Field label="Where is your email?"><select name="provider" value={p} onChange={(e) => setP(e.target.value as MailProvider)}>{Object.entries(MAIL_PROVIDERS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select></Field>
-      <p className="small soft">{m.help} {m.link && <a href={m.link} target="_blank" rel="noreferrer">Open that page</a>}</p>
+      <Field label="Where is your email?"><select name="provider" value={p} onChange={(e) => setP(e.target.value as typeof p)}>{Object.entries(OWN_PROVIDERS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select></Field>
+      <p className="small soft">{m.help}</p>
       <div className="fields">
         <Field label="Email address"><input name="address" type="email" defaultValue={address} required autoComplete="email" /></Field>
         <Field label="Name people see"><input name="fromName" defaultValue={name} required maxLength={100} /></Field>
@@ -117,7 +117,7 @@ export function MailboxForm({ address, name }: { address: string; name: string }
 }
 export function SignInButton({ to, children }: { to: string; children: ReactNode }) {
   const [error, setError] = useState("");
-  return <span className="row"><button type="button" className="btn primary" onClick={() => call<{ url: string }>("POST", to).then((r) => location.assign(r.url), (e) => setError(messageOf(e)))}>{children}</button>{error && <span className="small bad-hint" role="alert">{error}</span>}</span>;
+  return <span className="row"><button type="button" className="btn brand" onClick={() => call<{ url: string }>("POST", to).then((r) => location.assign(r.url), (e) => setError(messageOf(e)))}>{children}</button>{error && <span className="small bad-hint" role="alert">{error}</span>}</span>;
 }
 export function AutoEmailForm({ on, subject, body, sender, link }: { on: boolean; subject: string; body: string; sender: string; link: string }) {
   const [s, setS] = useState(subject);

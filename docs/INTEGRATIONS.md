@@ -2,6 +2,20 @@
 
 All server settings are described in [.env.example](../.env.example). After changing `.env`, run `docker compose up -d` (or restart the web app and the worker). **Settings > Services on this server** in the app shows what is set up.
 
+## Set up in the panel
+
+A server administrator enters these in **Super admin > Settings**. They work at once, without a restart, and win over the same values in `.env`. Removing them goes back to `.env`. Customers then only press a button and sign in.
+
+| Tab | What to enter | What it opens for customers |
+| --- | --- | --- |
+| WhatsApp Business app | Meta app ID, app secret, Embedded Signup configuration ID and version | **Login with Facebook** under Settings > WhatsApp Business |
+| Google | OAuth client ID and secret | **Continue with Google** for Gmail, Sheets, Calendar and Contacts |
+| Microsoft | Application (client) ID and secret | **Continue with Microsoft** for Outlook |
+| Company email | The SMTP mailbox your own emails come from | Invoices, payment messages, notices, reminders and support answers |
+| Sign-in codes (OTP) | The company's WhatsApp number | Signing in |
+
+Each secret is checked with its provider before it is saved, stored encrypted with `ENCRYPTION_KEY`, and never shown again. Each tab lists the addresses to copy to the provider. They differ between a local copy and the live site, and so do the saved settings. AI, maps, storage and new sign-ups are still set in `.env`.
+
 ## What needs what
 
 | | Local demo | Live |
@@ -10,7 +24,8 @@ All server settings are described in [.env.example](../.env.example). After chan
 | WhatsApp | Not possible, shown as not connected | Meta app, Embedded Signup and a public HTTPS address |
 | Signing in with a mobile number | A fixed test code | The company's WhatsApp number and an approved template |
 | Google Sheets, Contacts, Calendar | A Google OAuth client | The same, plus Google's app verification |
-| Sending from a person's own Gmail or domain address | An app password or mailbox password | The same |
+| Sending from a person's own Gmail | A Google OAuth client | The same, plus Google's app verification |
+| Sending from an address on their own domain | The mailbox password | The same |
 | Sending from Outlook or Microsoft 365 | A Microsoft app registration | The same |
 | HubSpot, Zoho CRM, Salesforce | An account at that CRM | The same |
 | Invitation and reset emails | Links are shown instead | SMTP account |
@@ -32,13 +47,15 @@ Reuse your existing Meta app if it is already set up as a Tech Provider.
 
 ### 2. Settings
 
+Enter them in **Super admin > Settings > WhatsApp Business app**, or in `.env`:
+
 | Setting | Where it is |
 | --- | --- |
 | `META_APP_ID`, `META_APP_SECRET` | App settings > Basic. Use a newly reset secret if the old one was ever shared. |
 | `META_EMBEDDED_SIGNUP_CONFIG_ID` | Facebook Login for Business > Configurations. Create one from the **WhatsApp Embedded Signup** template, with both permissions above. |
 | `META_EMBEDDED_SIGNUP_VERSION` | `v4` or `v5`, whichever the configuration uses |
 | `META_GRAPH_API_VERSION` | Currently `v26.0`. Change it here only. |
-| `META_WEBHOOK_VERIFY_TOKEN` | Already filled with random text by the setup script |
+| `META_WEBHOOK_VERIFY_TOKEN` | Already filled with random text by the setup script. The panel shows it. |
 
 Under **Facebook Login for Business > Settings**, turn on login with the JavaScript SDK, add your domain to the **allowed domains** for the SDK, and add your address to the **valid OAuth redirect URIs**.
 
@@ -47,7 +64,7 @@ Under **Facebook Login for Business > Settings**, turn on login with the JavaScr
 Under **WhatsApp > Configuration**:
 
 - Callback URL: `https://your-domain/api/v1/webhooks/meta`
-- Verify token: the value of `META_WEBHOOK_VERIFY_TOKEN`
+- Verify token: shown in the panel after saving
 - Subscribe to: `messages`, `message_template_status_update`, `message_template_quality_update`, `template_category_update`, `phone_number_quality_update`, `account_update`
 
 Meta calls the address at once, so the app must already be online. Every later call is checked against `X-Hub-Signature-256` using the untouched request body and the app secret. A call with a wrong signature is refused and not stored.
@@ -98,7 +115,7 @@ This is the company's own number, separate from every customer's WhatsApp connec
 1. In Meta, you need a WhatsApp Business Account with a phone number that is registered on the WhatsApp Business Platform.
 2. In **WhatsApp Manager > Message templates**, create a template of the category **Authentication** with the **Copy code** button, and wait until Meta approves it. Set the code to expire after 5 minutes.
 3. In **Business settings > System users**, make a system user with access to the app and the WhatsApp account. Generate a token that does not expire, with `whatsapp_business_messaging` and `whatsapp_business_management`.
-4. Sign in as a server administrator, with a link from the server the first time ([ADMIN_GUIDE.md](ADMIN_GUIDE.md)). Open **Super admin > Sign-in codes**. Enter the account ID and the token, choose the number and the template, and save.
+4. Sign in as a server administrator, with a link from the server the first time ([ADMIN_GUIDE.md](ADMIN_GUIDE.md)). Open **Super admin > Settings > Sign-in codes (OTP)**. Enter the account ID and the token, choose the number and the template, and save.
 5. Send yourself a test code and enter it. Then choose **Start sending codes from it**.
 6. Add your own number under **Settings > My account**.
 
@@ -112,10 +129,10 @@ To try it without WhatsApp on your own computer, set `LOGIN_TEST_CODE=123456` in
 
 ## Google
 
-1. In [Google Cloud](https://console.cloud.google.com/), create a project and turn on the **Google Sheets**, **People** and **Google Calendar** APIs.
-2. Set up the OAuth consent screen with these scopes: `spreadsheets`, `contacts`, `calendar.events`, `openid`, `email`.
+1. In [Google Cloud](https://console.cloud.google.com/), create a project and turn on the **Gmail**, **Google Sheets**, **People** and **Google Calendar** APIs.
+2. Set up the OAuth consent screen with these scopes: `gmail.send`, `spreadsheets`, `contacts`, `calendar.events`, `openid`, `email`.
 3. Create an OAuth client of type **Web application** with the redirect address `https://your-domain/api/v1/integrations/google/callback`.
-4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. Enter the client ID and secret in **Super admin > Settings > Google**, or set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
 The scopes are sensitive, so Google has to verify the app before the public can use it without a warning. While the consent screen is in testing, only listed test users can connect and access ends after seven days.
 
@@ -123,21 +140,23 @@ The scopes are sensitive, so Google has to verify the app before the public can 
 - **Contacts** creates and updates people. If someone changed the person in Google too, the change waits as a conflict and a manager picks the version to keep.
 - **Calendar** creates, moves and removes one event for each follow-up with a due time.
 
-Disconnecting revokes access at Google and erases the stored tokens. What is already in Google stays there.
+Disconnecting erases the stored tokens. Google ends all access of an account at once, so access is also withdrawn at Google when nothing else here uses that account. What is already in Google stays there.
 
 ## Email
 
-Set `EMAIL_PROVIDER=smtp`, `EMAIL_FROM` and the `SMTP_*` settings. Any SMTP service works, including Gmail and Outlook accounts that allow SMTP sign-in. Set up SPF, DKIM and DMARC for the sending domain, or messages may go to spam.
+This is the company email. Enter it in **Super admin > Settings > Company email**, or set `EMAIL_PROVIDER=smtp`, `EMAIL_FROM` and the `SMTP_*` settings. Any SMTP service works, including Gmail and Outlook accounts that allow SMTP sign-in. Set up SPF, DKIM and DMARC for the sending domain, or messages may go to spam.
 
-This is only for messages from the app itself. Signing in and inviting people do not need it.
+This is only for messages from you and from the app itself. Emails to a customer's own contacts always need that person's mailbox. Signing in and inviting people do not need it.
+
+To send an invoice, a payment message or a notice, open the customer under **Super admin > Workspaces** and choose **Send an email**. A PDF can be attached. The customer's admins can give an address for this in **Settings > Workspace**. Nothing is sent by itself, because there is no payment provider yet.
 
 ### A person's own mailbox
 
 This is separate from the server's SMTP account. Each person connects their own address in **Settings > Email**, and emails to contacts then come from it. The access is checked first, stored encrypted and used only for sending.
 
-- **Gmail and Google Workspace**: an app password from Google, which needs 2-Step Verification.
+- **Gmail and Google Workspace**: people sign in at Google, through the app described above. Mailboxes connected earlier with an app password go on working.
 - **Hostinger, Zoho, GoDaddy or another mail server**: the mailbox password. Only public servers on port 465 or 587 are accepted. The server itself must be allowed to connect to those ports.
-- **Outlook and Microsoft 365**: people sign in at Microsoft. In [Microsoft Entra](https://entra.microsoft.com/), register an app for accounts in any organisation and personal accounts, with the web redirect address `https://your-domain/api/v1/mailbox/microsoft/callback` and the delegated permissions `User.Read`, `Mail.Send` and `offline_access`. Create a client secret and set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`. The secret expires, so note the date.
+- **Outlook and Microsoft 365**: people sign in at Microsoft. In [Microsoft Entra](https://entra.microsoft.com/), register an app for accounts in any organisation and personal accounts, with the web redirect address `https://your-domain/api/v1/mailbox/microsoft/callback` and the delegated permissions `User.Read`, `Mail.Send` and `offline_access`. Create a client secret and enter both in **Super admin > Settings > Microsoft**, or set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`. The secret expires, so note the date.
 
 A person can also turn on an email that follows every saved card. It goes once to each address, carries a link to stop, and never goes to someone who opted out.
 

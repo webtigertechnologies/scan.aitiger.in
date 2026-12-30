@@ -89,7 +89,7 @@ export async function getWorkspace(id: string) {
   const o = await db.organisation.findUnique({
     where: { id },
     select: {
-      id: true, name: true, kind: true, timezone: true, createdAt: true, suspendedAt: true, suspendedReason: true, deletionRequestedAt: true,
+      id: true, name: true, kind: true, timezone: true, billingEmail: true, createdAt: true, suspendedAt: true, suspendedReason: true, deletionRequestedAt: true,
       subscription: { select: { planId: true } },
       memberships: { orderBy: [{ status: "asc" }, { createdAt: "asc" }], select: { id: true, role: true, status: true, userId: true, user: { select: { name: true, email: true, phone: true, deletedAt: true } } } },
       waConnections: { orderBy: { createdAt: "desc" }, select: { id: true, status: true, statusReason: true, lastWebhookAt: true } },

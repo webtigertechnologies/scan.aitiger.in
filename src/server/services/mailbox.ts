@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { DEFAULT_AUTO_EMAIL, MAIL_PROVIDERS } from "@/lib/mail";
+import { DEFAULT_AUTO_EMAIL, MAIL_PROVIDERS, OWN_PROVIDERS } from "@/lib/mail";
 import { fillMessage } from "@/lib/prefs";
 import { activity, audit, type Actor } from "../audit";
 import type { Mail } from "../adapters/email";
-import { checkSmtp, MailboxAuthError, microsoftSignIn, sendMicrosoft, sendSmtp } from "../adapters/email/mailbox";
+import { authUrl, emailOf, GMAIL_SCOPE, google } from "../adapters/google";
+import { checkSmtp, MailboxAuthError, microsoftSignIn, sendGmail, sendMicrosoft, sendSmtp } from "../adapters/email/mailbox";
 import type { Ctx } from "../auth/session";
 import { decrypt, encrypt, hashToken, readState, safeEqual, signState } from "../crypto";
 import { db } from "../db";
@@ -21,7 +22,7 @@ export const mailboxOf = (orgId: string, userId: string) => db.mailbox.findFirst
 
 const hostName = z.string().trim().toLowerCase().max(253);
 export const mailboxInput = z.object({
-  provider: z.enum(Object.keys(MAIL_PROVIDERS) as [keyof typeof MAIL_PROVIDERS]),
+  provider: z.enum(Object.keys(OWN_PROVIDERS) as [keyof typeof OWN_PROVIDERS]),
   address: z.string().trim().toLowerCase().pipe(z.email("Enter your email address.").max(254)),
   fromName: z.string().trim().min(1, "Enter the name people should see.").max(100),
   password: z.string().min(1, "Enter the password.").max(500),
@@ -30,22 +31,32 @@ export const mailboxInput = z.object({
   username: z.string().trim().max(254).optional(),
 });
 
-async function store(ctx: Ctx, data: { kind: "smtp" | "microsoft"; address: string; fromName: string; secret: string; host?: string; port?: number; username?: string }) {
+async function store(ctx: Ctx, data: { kind: "smtp" | "microsoft" | "google"; address: string; fromName: string; secret: string; host?: string; port?: number; username?: string }) {
   const { secret, ...rest } = data;
   const all = { host: null, port: null, username: null, ...rest, secretEnc: encrypt(secret, secretCtx(ctx.orgId, ctx.userId)), status: "CONNECTED", statusReason: null };
   await db.mailbox.upsert({ where: key(ctx.orgId, ctx.userId), create: { ...all, organisationId: ctx.orgId, userId: ctx.userId, autoSubject: DEFAULT_AUTO_EMAIL.subject, autoBody: DEFAULT_AUTO_EMAIL.body }, update: all });
   await audit(ctx, "mailbox.connected", { type: "mailbox" }, { address: data.address, kind: data.kind });
 }
 
-export async function connectSmtp(ctx: Ctx, i: z.infer<typeof mailboxInput>) {
+/** Works out the server for a chosen provider and signs in there once. */
+export async function openSmtp(i: { provider: keyof typeof MAIL_PROVIDERS; address: string; fromName: string; password: string; host?: string; port?: number; username?: string }) {
   const preset = MAIL_PROVIDERS[i.provider];
   const host = preset.host || i.host;
   if (!host || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) throw badRequest("Enter the name of your mail server, such as mail.example.com.");
-  const port = preset.host ? 465 : (i.port ?? 465);
-  // Google shows app passwords in groups of four, and people copy the spaces too.
-  const password = i.provider === "gmail" ? i.password.replace(/\s/g, "") : i.password;
-  const username = i.username || i.address;
-  await checkSmtp({ host, port, username, password, from: { name: i.fromName, address: i.address } });
+  const box = {
+    host,
+    port: preset.host ? 465 : (i.port ?? 465),
+    // Google shows app passwords in groups of four, and people copy the spaces too.
+    password: i.provider === "gmail" ? i.password.replace(/\s/g, "") : i.password,
+    username: i.username || i.address,
+    from: { name: i.fromName, address: i.address },
+  };
+  await checkSmtp(box);
+  return box;
+}
+
+export async function connectSmtp(ctx: Ctx, i: z.infer<typeof mailboxInput>) {
+  const { host, port, username, password } = await openSmtp(i);
   await store(ctx, { kind: "smtp", address: i.address, fromName: i.fromName, secret: password, host, port, username });
 }
 
@@ -58,9 +69,34 @@ export async function finishMicrosoft(ctx: Ctx, code: string, state: string) {
   await store(ctx, { kind: "microsoft", address: me.address, fromName: me.name || ctx.user.name, secret: me.refresh });
 }
 
+export const gmailUrl = (ctx: Ctx) => authUrl(GMAIL_SCOPE, signState({ kind: "gmail", org: ctx.orgId, user: ctx.userId, session: ctx.sessionId }));
+export async function finishGmail(ctx: Ctx, code: string, state: string) {
+  const s = readState(state);
+  if (!s || s.kind !== "gmail" || s.session !== ctx.sessionId || s.org !== ctx.orgId) throw badRequest("This connection attempt has expired. Start again.");
+  const t = await google.exchange(code);
+  if (!t.scope.split(" ").includes(GMAIL_SCOPE)) throw badRequest("Permission to send email was not ticked on Google's screen. Start again and allow it.");
+  const address = emailOf(t)?.toLowerCase();
+  if (!t.refresh_token || !address) throw badRequest("Google did not grant lasting access. Remove this app at myaccount.google.com/permissions and connect again.");
+  await store(ctx, { kind: "google", address, fromName: ctx.user.name, secret: t.refresh_token });
+}
+
+/** Google ends every access that an account gave this app at once, so it is only told when nothing else here uses that account. */
+export async function revokeGoogle(account: string | null, refresh: string) {
+  if (account) {
+    const [others, boxes] = await Promise.all([
+      db.integrationConnection.count({ where: { accountEmail: { equals: account, mode: "insensitive" }, provider: { startsWith: "google_" }, status: { not: "DISCONNECTED" } } }),
+      db.mailbox.count({ where: { address: { equals: account, mode: "insensitive" }, kind: "google" } }),
+    ]);
+    if (others + boxes) return true;
+  }
+  return google.revoke(refresh).then(() => true, () => false);
+}
+
 export async function disconnectMailbox(ctx: Ctx) {
-  const r = await db.mailbox.deleteMany({ where: { organisationId: ctx.orgId, userId: ctx.userId } });
-  if (!r.count) throw notFound("Mailbox");
+  const b = await db.mailbox.findUnique({ where: key(ctx.orgId, ctx.userId) });
+  if (!b) throw notFound("Mailbox");
+  await db.mailbox.deleteMany({ where: { id: b.id } });
+  if (b.kind === "google") await revokeGoogle(b.address, decrypt(b.secretEnc, secretCtx(ctx.orgId, ctx.userId)));
   await db.emailMessage.updateMany({ where: { organisationId: ctx.orgId, sentById: ctx.userId, fromMailbox: true, status: "QUEUED" }, data: { status: "CANCELLED", error: "The mailbox was disconnected before this was sent." } });
   await audit(ctx, "mailbox.disconnected", { type: "mailbox" });
 }
@@ -82,7 +118,8 @@ export async function sendTest(ctx: Ctx) {
 }
 
 /** Worker side, and for the test message. */
-export async function sendFromMailbox(orgId: string, userId: string, m: Mail) {
+export async function sendFromMailbox(orgId: string, userId: string, mail: Mail) {
+  const m = { ...mail, replyTo: undefined };
   const b = await db.mailbox.findUnique({ where: key(orgId, userId) });
   if (!b) throw new PermanentError("The sender's mailbox is no longer connected.");
   if (b.status !== "CONNECTED") throw new PermanentError("The sender's mailbox needs to be connected again.");
@@ -91,6 +128,7 @@ export async function sendFromMailbox(orgId: string, userId: string, m: Mail) {
   const secret = decrypt(b.secretEnc, cx);
   try {
     if (b.kind === "microsoft") return await sendMicrosoft(secret, from, m, (fresh) => db.mailbox.updateMany({ where: { id: b.id }, data: { secretEnc: encrypt(fresh, cx) } }));
+    if (b.kind === "google") return await sendGmail(secret, from, m);
     return await sendSmtp({ host: b.host!, port: b.port!, username: b.username!, password: secret, from }, m);
   } catch (e) {
     if (e instanceof MailboxAuthError) {

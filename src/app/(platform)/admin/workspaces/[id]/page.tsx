@@ -3,18 +3,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionButton, ActionForm, Modal } from "@/components/client";
 import { AdminLog } from "@/components/platform";
+import { BillingMailForm } from "@/components/platform-apps";
 import { Badge, Card, Field, Head, words } from "@/components/ui";
 import { AppError } from "@/server/errors";
 import { loginName } from "@/lib/mobile";
 import { adminCtx } from "@/server/page";
+import { emailConfigured } from "@/server/apps";
+import { env } from "@/server/env";
 import { getWorkspace, listPlans } from "@/server/services/platform";
+import { billingMails } from "@/server/services/platform-apps";
 
 export const metadata: Metadata = { title: "Workspace" };
 const size = (b: number) => (b < 1048576 ? `${Math.ceil(b / 1024)} KB` : b < 1073741824 ? `${(b / 1048576).toFixed(1)} MB` : `${(b / 1073741824).toFixed(1)} GB`);
 export default async function Page({ params }: PageProps<"/admin/workspaces/[id]">) {
   const c = await adminCtx();
   const id = (await params).id;
-  const [w, plans] = await Promise.all([getWorkspace(id).catch((e) => { if (e instanceof AppError) notFound(); throw e; }), listPlans()]);
+  const [w, plans, mails, canMail] = await Promise.all([getWorkspace(id).catch((e) => { if (e instanceof AppError) notFound(); throw e; }), listPlans(), billingMails(id), emailConfigured()]);
+  const owner = w.memberships.find((m) => m.role === "OWNER" && m.status === "ACTIVE")?.user;
   const fallback = plans.find((p) => p.isDefault);
   const to = `platform/workspaces/${w.id}`;
   return (
@@ -44,6 +49,11 @@ export default async function Page({ params }: PageProps<"/admin/workspaces/[id]
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th></tr></thead>
         <tbody>{w.memberships.map((m) => <tr key={m.id}><td className="strong">{m.user.name}</td><td>{m.user.deletedAt ? "" : <Link href={`/admin/people?q=${encodeURIComponent(m.user.email ?? m.user.phone ?? "")}`}>{loginName(m.user)}</Link>}</td><td>{words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td></tr>)}</tbody>
       </table></div>
+      <Card title="Invoices, payments and notices" action={canMail && <Modal className="btn sm primary" label="Send an email" title={`Email ${w.name}`}><BillingMailForm org={w.id} to={w.billingEmail ?? owner?.email ?? ""} vars={{ app: env().APP_NAME, workspace: w.name, name: owner?.name ?? w.name, sender: env().APP_NAME }} /></Modal>}>
+        <p className="small soft">Sent from the company email. {w.billingEmail ? `They gave ${w.billingEmail} for this.` : "They have not given an address for this yet. Their admins can add one in Settings, Workspace."}</p>
+        {!canMail && <p className="note warn">The company email is not set up yet. <Link href="/admin/settings/email">Set it up</Link></p>}
+        {mails.length > 0 && <ul className="plain stack">{mails.map((m) => <li key={m.id} className="row between"><span className="grow"><strong>{m.kind}</strong>: {m.subject}{m.attachmentIds.length > 0 && ", with a file"}<div className="small soft">To {m.toAddress}, {c.when(m.createdAt)}{m.error && `. ${m.error}`}</div></span><Badge s={m.status} /></li>)}</ul>}
+      </Card>
       <Card flush title="Admin actions on this workspace"><AdminLog rows={w.log} when={c.when} /></Card>
     </>
   );

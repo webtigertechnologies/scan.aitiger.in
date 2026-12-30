@@ -1,4 +1,4 @@
-import { google, GoogleError, type GoogleProvider, isGoogleProvider, PROVIDERS } from "../adapters/google";
+import { emailOf, google, GoogleError, type GoogleProvider, isGoogleProvider, PROVIDERS } from "../adapters/google";
 import { type CrmConfig, type CrmKey, type CrmRecord, CRMS, isCrm } from "../adapters/crm";
 import { nameFor } from "@/lib/prefs";
 import { audit, type Actor } from "../audit";
@@ -9,6 +9,7 @@ import { AppError, badRequest, notFound, PermanentError } from "../errors";
 import { enqueue } from "../queues";
 import { contactInclude, type FullContact } from "./contacts";
 import { queueSync } from "./events";
+import { revokeGoogle } from "./mailbox";
 import { prefsOf } from "./prefs";
 
 type Conn = Prisma.IntegrationConnectionGetPayload<object>;
@@ -33,8 +34,7 @@ export async function finishGoogle(ctx: Ctx, code: string, state: string) {
   const t = await google.exchange(code);
   if (!t.scope.split(" ").includes(PROVIDERS[provider].scope)) throw badRequest(`${PROVIDERS[provider].name} access was not ticked on Google's screen. Start again and allow it.`);
   if (!t.refresh_token) throw badRequest("Google did not grant lasting access. Remove this app at myaccount.google.com/permissions and connect again.");
-  // The token came straight from Google over TLS, so its payload can be read without checking the signature.
-  const email = t.id_token ? (JSON.parse(Buffer.from(t.id_token.split(".")[1]!, "base64url").toString()) as { email?: string }).email : undefined;
+  const email = emailOf(t);
   const cx = secretCtx(ctx.orgId, provider);
   const old = await db.integrationConnection.findUnique({ where: { organisationId_provider: { organisationId: ctx.orgId, provider } } });
   const sameAccount = old?.accountEmail === email;
@@ -59,7 +59,8 @@ async function accessToken(c: Conn): Promise<string> {
     await db.integrationConnection.update({ where: { id: c.id }, data: { accessTokenEnc: encrypt(t.access_token, cx), tokenExpiresAt: new Date(Date.now() + t.expires_in * 1000) } });
     return t.access_token;
   } catch (e) {
-    if (e instanceof GoogleError && e.reason === "invalid_grant") {
+    // "unauthorized_client" means that an administrator has moved to another Google app since.
+    if (e instanceof GoogleError && ["invalid_grant", "unauthorized_client"].includes(e.reason ?? "")) {
       await db.integrationConnection.update({ where: { id: c.id }, data: { status: "ACTION_NEEDED", statusReason: "Google access expired or was removed. Reconnect to continue." } });
       throw new PermanentError("Google access expired or was removed.");
     }
@@ -128,7 +129,7 @@ export async function disconnectProvider(a: Actor, provider: string) {
   await db.integrationConnection.update({ where: { id: c.id }, data: { status: "DISCONNECTED", accessTokenEnc: null, refreshTokenEnc: null, tokenExpiresAt: null, statusReason: null } });
   await db.syncJob.updateMany({ where: { connectionId: c.id, status: "PENDING" }, data: { status: "CANCELLED" } });
   await audit(a, "integration.disconnected", { type: "integration", id: c.id }, { provider });
-  const revoked = token ? await google.revoke(token).then(() => true, () => false) : true;
+  const revoked = token ? await revokeGoogle(c.accountEmail, token) : true;
   return { revoked };
 }
 

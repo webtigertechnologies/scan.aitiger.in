@@ -36,7 +36,8 @@ With the default settings, card reading stays on your server.
 
 ## Secrets
 
-- Server secrets are only in `.env`, which git ignores. Give it mode 600.
+- **Company apps and email.** What administrators enter in Super admin > Settings is encrypted in the database and never sent back to a browser, except the webhook verify token, which has to be pasted at Meta. Every change is in the admin log.
+- The other server secrets are only in `.env`, which git ignores. Give it mode 600.
 - Each workspace's Meta token, two-step PIN, Google, CRM and mailbox access and webhook secret are encrypted with AES-256-GCM. Each value is tied to its workspace, so a copied row does not decrypt elsewhere.
 - Tokens are never sent to the browser. Logs remove them, along with passwords and cookies.
 - Never paste a secret into a chat, ticket or screenshot. If one was ever shared that way, replace it before use.
@@ -47,9 +48,9 @@ With the default settings, card reading stays on your server.
 | --- | --- |
 | `ENCRYPTION_KEY` | Make a backup. Move the current value to `ENCRYPTION_KEY_PREVIOUS`, put `openssl rand -base64 32` in `ENCRYPTION_KEY`, run `docker compose up -d`, then `docker compose exec web node dist/rotate-key.js`. Empty `ENCRYPTION_KEY_PREVIOUS` and run `docker compose up -d` again. Older backups still need the old key. |
 | `SESSION_SECRET` | Change it and restart. Everyone signs in again, and open invitations and reset links stop working. |
-| `META_APP_SECRET` | Reset it in Meta's dashboard, update `.env` and restart at once. In between, Meta's calls are refused and Meta tries again later. |
+| `META_APP_SECRET` | Reset it in Meta's dashboard and save it at once in **Super admin > Settings**, or in `.env` with a restart. In between, Meta's calls are refused and Meta tries again later. |
 | `POSTGRES_PASSWORD` | `docker compose exec postgres psql -U cardloop -c '\password'`, then update `.env` and restart. |
-| Google, SMTP, AI and storage keys | Create the new key, update `.env`, restart, then delete the old key. |
+| Google, SMTP, AI and storage keys | Create the new key, save it in **Super admin > Settings**, or in `.env` with a restart, then delete the old key. |
 
 Replace them once a year, and immediately when someone with access leaves.
 

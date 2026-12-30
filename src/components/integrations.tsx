@@ -1,28 +1,30 @@
 import Link from "next/link";
 import { DisconnectWhatsApp, GoogleConnect, WebhookForm } from "@/components/admin";
 import { ActionButton, ActionForm, Modal } from "@/components/client";
+import { NotOpen } from "@/components/settings";
 import { Badge, Card, Field, words } from "@/components/ui";
 import { PROVIDERS } from "@/server/adapters/google";
 import { WEBHOOK_EVENTS } from "@/server/api/routes/integrations";
 import { db, Prisma } from "@/server/db";
-import { googleConfigured, metaConfigured, missingMeta } from "@/server/env";
+import { googleConfigured, metaConfigured } from "@/server/apps";
 import type { PageCtx } from "@/server/page";
 import { providerName, SHEET_COLUMNS, type SheetConfig } from "@/server/services/integrations";
 
 export async function WhatsApp({ c }: { c: PageCtx }) {
-  const [conns, last] = await Promise.all([
+  const [ready, conns, last] = await Promise.all([
+    metaConfigured(),
     db.whatsAppConnection.findMany({ where: { organisationId: c.orgId, status: { not: "DISCONNECTED" } }, include: { assets: { orderBy: { createdAt: "asc" } } }, orderBy: { createdAt: "asc" } }),
     db.whatsAppOnboarding.findFirst({ where: { organisationId: c.orgId }, orderBy: { createdAt: "desc" } }),
   ]);
   const admin = c.can("ADMIN");
   const detail = last?.detail as { error?: string; step?: string } | null;
-  const connect = admin && metaConfigured() ? <a className={`btn ${conns.length ? "" : "primary"}`} href="/integrations/whatsapp">{conns.length ? "Connect another account" : "Connect WhatsApp"}</a> : null;
+  const connect = admin && ready ? <a className={`btn ${conns.length ? "" : "primary"}`} href="/integrations/whatsapp">{conns.length ? "Connect another account" : "Connect WhatsApp"}</a> : null;
   return (
     <Card title="WhatsApp Business" action={conns.length ? connect : <Badge s="OFF" label="Not connected" />}>
       {!conns.length && (
         <>
           <p>Connect your own WhatsApp Business number through Meta. Messages then go from this app straight to Meta, with no other company in between.</p>
-          {!metaConfigured() ? <div className="note warn stack-s"><span>This server is not ready for WhatsApp yet. {admin ? "Its administrator still has to set:" : "Ask the person who runs it."}</span>{admin && <span className="mono">{missingMeta().join(", ")}</span>}{admin && <span className="small">The steps are in docs/INTEGRATIONS.md.</span>}</div> : connect ? <div>{connect}</div> : <p className="soft">Ask an administrator to connect it.</p>}
+          {!ready ? <NotOpen what="Connecting WhatsApp" tab="whatsapp" admin={c.user.isPlatformAdmin} /> : connect ? <div>{connect}</div> : <p className="soft">Ask an administrator to connect it.</p>}
           {last && ["CANCELLED", "ERROR"].includes(last.status) && <p className="small soft">Last attempt, {c.when(last.createdAt)}: {last.status === "CANCELLED" ? "closed before it was finished" : "failed"}{detail?.error ? `. ${detail.error}` : detail?.step ? ` at ${words(detail.step).toLowerCase()}` : ""}.</p>}
         </>
       )}
@@ -43,20 +45,21 @@ export async function WhatsApp({ c }: { c: PageCtx }) {
 export async function Google({ c, provider: p }: { c: PageCtx; provider: keyof typeof PROVIDERS }) {
   const r = await db.integrationConnection.findFirst({ where: { organisationId: c.orgId, provider: p, status: { not: "DISCONNECTED" } } });
   const admin = c.can("ADMIN");
+  const ready = await googleConfigured();
   const cfg = (r?.config ?? {}) as Partial<SheetConfig>;
   return (
     <>
       <Card title={PROVIDERS[p].name} action={<Badge s={r ? r.status : "OFF"} label={r ? undefined : "Not connected"} />}>
-        {!r && !googleConfigured() && <p className="note warn">This server has no Google sign-in set up yet{admin ? <>, so this cannot be connected. It needs <span className="mono">GOOGLE_CLIENT_ID</span> and <span className="mono">GOOGLE_CLIENT_SECRET</span>. The steps are in docs/INTEGRATIONS.md.</> : "."}</p>}
+        {!ready && r?.status !== "CONNECTED" && <NotOpen what={`Connecting ${PROVIDERS[p].name}`} tab="google" admin={c.user.isPlatformAdmin} />}
         {r && <p className="small soft">{r.accountEmail ?? "Google account"}. Last sync: {r.lastSyncAt ? c.when(r.lastSyncAt) : "none yet"}.</p>}
         {r?.statusReason && <p className="note warn">{r.statusReason}</p>}
         {p === "google_sheets" && r?.status === "CONNECTED" && (cfg.spreadsheetId ? <p>Writing to <a href={cfg.url} target="_blank" rel="noreferrer">{cfg.title}</a>, tab {cfg.tab}.</p> : <p className="note">Choose where the rows should go.</p>)}
         <div className="row">
-          {!r && admin && googleConfigured() && <GoogleConnect provider={p} label="Connect" />}
+          {!r && admin && ready && <GoogleConnect provider={p} label="Continue with Google" />}
           {!r && !admin && <p className="soft">Ask an administrator to connect it.</p>}
           {p === "google_sheets" && r?.status === "CONNECTED" && admin && <Modal className={`btn ${cfg.spreadsheetId ? "" : "primary"}`} label={cfg.spreadsheetId ? "Change sheet or columns" : "Choose a sheet"} title="Google Sheets"><ActionForm to="integrations/sheets/config" submit="Save" done="Saved. Press Sync everything now to fill the sheet."><Field label="Sheet link" hint={cfg.spreadsheetId ? "Leave empty to keep the current sheet." : "Leave empty to create a new sheet."}><input name="sheet" type="url" /></Field><Field label="Tab" hint="Must be empty, so nothing is overwritten."><input name="tab" /></Field><fieldset style={{ border: 0, padding: 0, margin: 0 }} className="half"><legend className="strong small">Columns</legend>{Object.entries(SHEET_COLUMNS).map(([k, v]) => <label key={k} className="check"><input type="checkbox" name="columns[]" value={k} defaultChecked={cfg.columns ? cfg.columns.includes(k) : k !== "website" && k !== "country"} />{v.label}</label>)}</fieldset></ActionForm></Modal>}
           {r?.status === "CONNECTED" && c.can("MANAGER") && (p !== "google_sheets" || cfg.spreadsheetId) && <ActionButton className="btn" to={`integrations/google/${p}/sync`} done="Sync queued.">Sync everything now</ActionButton>}
-          {r && r.status !== "CONNECTED" && admin && <GoogleConnect provider={p} label="Reconnect" />}
+          {r && r.status !== "CONNECTED" && admin && ready && <GoogleConnect provider={p} label="Connect again with Google" />}
           {r && admin && <ActionButton className="btn danger" to={`integrations/google/${p}/disconnect`} confirm="Stop syncing and erase the stored access? What is already in Google stays there.">Disconnect</ActionButton>}
         </div>
       </Card>

@@ -6,7 +6,7 @@ import { APP, cardForm, mock, Person, signUp, until } from "../support/client";
 const mails = async () => (await mock.state()).mails as { from: string; to: string[]; user: string; text: string }[];
 const plain = (t: string) => t.replace(/=\r?\n/g, "").replace(/=3D/g, "=");
 const boxTo = (address: string) => until(`mail to ${address}`, async () => (await mails()).find((m) => m.to.includes(address)));
-const gmail = (p: Person, x: object = {}) => p.call("POST", "mailbox", { provider: "gmail", address: p.email, fromName: "Asha Rao", password: "abcd efgh ijkl mnop", ...x });
+const own = (p: Person, x: object = {}) => p.call("POST", "mailbox", { provider: "hostinger", address: p.email, fromName: "Asha Rao", password: "abcdefgh-ijkl", ...x });
 async function scan(p: Person, lines: string[], extra: Record<string, string> = {}) {
   const { id } = await p.ok("POST", "scans", await cardForm(lines, extra));
   return until("the card to be read", async () => { const s = await p.ok("GET", `scans/${id}`); return s.status === "NEEDS_REVIEW" && s; }, 28_000);
@@ -16,13 +16,13 @@ describe("my own mailbox", () => {
   let p: Person;
   beforeAll(async () => { p = await signUp("Mail Co"); });
   it("connects only when the mail server accepts the password, and never shows it", async () => {
-    const no = await gmail(p, { password: "wrong" });
+    const no = await own(p, { password: "wrong" });
     expect(no.status).toBe(400);
     expect(no.body.error.message).toContain("refused this address");
     expect((await p.page("/settings")).html).not.toContain("Sends after a scan");
-    expect((await gmail(p)).status).toBeLessThan(300);
+    expect((await own(p)).status).toBeLessThan(300);
     const { html } = await p.page("/settings/email");
-    expect(html).toContain("smtp.gmail.com");
+    expect(html).toContain("smtp.hostinger.com");
     expect(html).not.toContain("abcdefgh");
     await p.ok("POST", "mailbox/test");
     expect((await boxTo(p.email)).user).toBe(p.email);
@@ -61,6 +61,30 @@ describe("my own mailbox", () => {
     expect(all.filter((x) => x.to.includes("ravi@example.com"))).toHaveLength(1);
     expect(all.filter((x) => x.to.includes("quiet@example.com"))).toHaveLength(0);
   }, 90_000);
+  it("connects Gmail by signing in at Google, and sends from it", async () => {
+    const q = await signUp("Gmail Co");
+    expect((await own(q, { provider: "gmail" })).status).toBe(422); // no app passwords for customers
+    const start = async (who: Person) => new URL((await who.ok("POST", "mailbox/google/connect")).url);
+    const u = await start(q);
+    expect(u.searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/gmail.send");
+    const back = async (code: string, state: string) => decodeURIComponent((await q.raw("GET", `/api/v1/integrations/google/callback?code=${code}&state=${encodeURIComponent(state)}`)).headers.get("location")!);
+    expect(await back("m", (await start(await signUp())).searchParams.get("state")!)).toContain("/settings/email?error=");
+    expect(await back("s", u.searchParams.get("state")!)).toContain("not ticked");
+    expect(await back("m", u.searchParams.get("state")!)).toContain("/settings/email?connected=1");
+    expect((await q.page("/settings/email")).html).toContain("Connected through Google");
+    const { id } = await q.ok("POST", "contacts", { name: "G", emails: ["via.gmail@example.com"] });
+    await q.ok("POST", `contacts/${id}/email`, { to: "via.gmail@example.com", subject: "Hi", body: "x" });
+    const m = await boxTo("via.gmail@example.com");
+    expect([m.user, /^From: .*owner@example\.com/m.test(m.text)]).toEqual(["gmail", true]);
+    await q.ok("DELETE", "mailbox");
+    expect((await q.page("/settings/email")).html).toContain("Continue with Google");
+  });
+  it("never writes to a customer's contact from the company's address", async () => {
+    const q = await signUp("No Mailbox Co");
+    const { id } = await q.ok("POST", "contacts", { name: "N", emails: ["none@example.com"] });
+    expect((await q.call("POST", `contacts/${id}/email`, { to: "none@example.com", subject: "Hi", body: "x" })).body.error.message).toContain("Connect your email address");
+    expect((await q.page(`/contacts/${id}`)).html).toContain("Connect your email");
+  });
   it("connects Outlook through Microsoft, and says so when access ends", async () => {
     const q = await signUp("Outlook Co");
     const start = async (who: Person) => new URL((await who.ok("POST", "mailbox/microsoft/connect")).url).searchParams.get("state")!;

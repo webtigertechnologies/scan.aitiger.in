@@ -49,6 +49,7 @@ export function crmMock(mails: SentMail[]) {
   const byEmail = (m: Map<string, Record<string, string>>, k: string, v?: string) => (v ? [...m].find(([, r]) => r[k] === v)?.[0] : undefined);
   const hosts: [RegExp, (method: string, path: string, q: URLSearchParams, token: string | null, body: Json | null, form: URLSearchParams, raw: string) => Answer][] = [
     [/^login\.microsoftonline\.com$/, (_m, _p, _q, _t, _b, form) => {
+      if (form.get("client_secret") === "wrong-secret") return { status: 401, body: { error: "invalid_client" } };
       const good = form.get("grant_type") === "authorization_code" ? form.get("code") === "ms-code" : form.get("refresh_token") === msRefresh;
       if (!good) return { status: 400, body: { error: "invalid_grant" } };
       msRefresh = `ms-refresh-${++n}`;

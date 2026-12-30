@@ -26,7 +26,7 @@ export default async function Page() {
           {user.email && <Check name="notifyEmail" on={user.notifyEmail}>By email</Check>}
         </ActionForm>
       </Card>
-      <Card title="Mobile number for signing in">{mode === "off" ? <p className="note warn">Codes cannot be sent yet, because no company WhatsApp number is connected.{user.isPlatformAdmin && <> <a href="/admin/sign-in">Connect it</a></>}</p> : <MyMobile current={user.phone} fresh={fresh} />}</Card>
+      <Card title="Mobile number for signing in">{mode === "off" ? <p className="note warn">Codes cannot be sent yet, because no company WhatsApp number is connected.{user.isPlatformAdmin && <> <a href="/admin/settings/sign-in">Connect it</a></>}</p> : <MyMobile current={user.phone} fresh={fresh} />}</Card>
       <Card title="Another workspace"><p className="small soft">For a second company or team. You can switch between them at the top of the page.</p><ActionForm to="workspaces" submit="Create workspace" next="/"><Field label="Name"><input name="name" required maxLength={100} /></Field></ActionForm></Card>
     </SubPage>
   );

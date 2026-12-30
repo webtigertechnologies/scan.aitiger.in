@@ -143,3 +143,7 @@ body:has(.dpage), .screen { color-scheme: light; color: var(--ink); }
 .msgs.chat { max-height: 440px; border-radius: 8px; position: relative; }
 @media (prefers-reduced-motion: no-preference) { .switch { transition: background .12s; } }
 @media (max-width: 480px) { .setrow { padding: 12px 14px; gap: 10px; } .setrow:has(.segments) { flex-wrap: wrap; } .setrow > .segments { width: 100%; } .segments label { flex: 1; text-align: center; } }
+
+/* Sign-in buttons in the colours their owners ask for, the same in light and dark. */
+.btn.brand { background: #fff; border-color: #747775; color: #1f1f1f; } .btn.brand:hover { background: #f2f6fc; border-color: #747775; color: #1f1f1f; } .btn.fb { background: #0866ff; border-color: #0866ff; color: #fff; } .btn.fb:hover { background: #075ce5; color: #fff; }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; } .steps code { overflow-wrap: anywhere; }

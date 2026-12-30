@@ -18,6 +18,7 @@ export default async function Page() {
             <Field label="Name"><input name="name" defaultValue={org.name} required /></Field>
             <Field label="Time zone"><input name="timezone" list="zones" defaultValue={org.timezone} required /></Field>
             <Field label="Country for phone numbers" hint="Two letters, such as IN. Used when a number has no country code."><input name="defaultCountry" defaultValue={org.defaultCountry} pattern="[A-Z]{2}" maxLength={2} required /></Field>
+            <Field label="Email for invoices and notices" hint="Optional. The people who run this app write to it about your plan and payments."><input name="billingEmail" type="email" defaultValue={org.billingEmail ?? ""} /></Field>
           </div>
           <datalist id="zones">{Intl.supportedValuesOf("timeZone").map((z) => <option key={z} value={z} />)}</datalist>
           <Check name="bulkScanEnabled" on={org.bulkScanEnabled}>Allow uploading several cards at once</Check>
