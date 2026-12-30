@@ -47,8 +47,9 @@ jobs:
           T=$ANDROID_HOME/cmdline-tools/latest/bin
           yes | $T/sdkmanager emulator platform-tools "system-images;android-36;google_apis;x86_64" > /dev/null
           echo no | $T/avdmanager create avd -n phone -k "system-images;android-36;google_apis;x86_64" -d pixel_6
-          ($ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back virtualscene -no-snapshot -memory 4096 > out/phone.log 2>&1 &)
-          timeout 300 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          ($ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -no-snapshot > out/phone.log 2>&1 &)
+          for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0; sleep 3; done
+          tail -40 out/phone.log; $ANDROID_HOME/platform-tools/adb devices; exit 1
       - name: Use the app
         run: PATH=$PATH:$ANDROID_HOME/platform-tools timeout 600 node android/test/phone.mjs
       - uses: actions/upload-artifact@v7
