@@ -62,34 +62,47 @@ The answer should be `{"status":"ok","checks":{"app":true,"database":true,"queue
 
 A person can connect a domain to their digital card. Caddy answers for every domain that leads to this server, but asks the app first and gets a certificate only for a domain whose owner proved control. Keep ports 80 and 443 open. With another reverse proxy you have to set up those certificates yourself. It must pass on the original `Host` header.
 
-## Update
+## Show, approve, release
+
+Every change goes through the same three steps. Nothing is released by a merge alone, and GitHub has no access to the server.
+
+1. **Show it locally.** On the Mac, in the local copy: `./scripts/preview.sh <branch>`. It saves the local data, builds the branch and starts it at https://localhost. The branch must contain the newest `main`, so that what is approved is exactly what goes live.
+2. **Wait for approval.** If it is rejected, `./scripts/preview.sh main` goes back. If the change altered the database in a way `main` does not know, the data from before the preview is put back. What was entered during the preview stays in `backups/preview`.
+3. **Release it.** Merge the branch into `main` on GitHub, then run `./scripts/release.sh <commit>` with the commit that the preview printed. Afterwards, `./scripts/preview.sh main` puts the local copy on `main` too and keeps its data.
+
+`release.sh` stops before touching the server if the commit was never shown locally, is not merged, or if `main` holds anything else besides it. On the server, `deploy.sh` then:
+
+- builds the new version while the old one keeps running,
+- saves a backup, with the app paused first if the database changes,
+- starts the new version and checks the app, the database, the queue and the worker,
+- goes back to the old version by itself if any of this fails, with the backup restored if the database changed.
+
+It touches only this app's containers. If other sites share the server, list them in `LIVE_WATCH`, and the release reports any that answer differently afterwards.
 
 ```bash
-./scripts/backup.sh
-docker tag cardloop:latest cardloop:previous
-git pull
-docker compose build
-docker compose up -d --wait
-docker compose restart caddy    # reads a changed Caddyfile
+./scripts/release.sh --check    # compare main with the live version, change nothing
+./scripts/release.sh --undo     # go back to the version before the last release
 ```
 
-There is a short pause while the web app restarts. The worker finishes running jobs first.
+If the last release changed the database, `--undo` asks for `--lose-new-data`, because everything saved since that release is lost.
 
-## Roll back
+A new setting in `.env.example` has to be added to `.env` on the server before the release. A migration that is on `main` is never edited; add a new one.
 
-If the new version changed no migrations (`git diff --stat HEAD@{1} -- prisma/migrations` is empty):
+### Set up releases once
+
+The server needs the repository cloned on `main`, and a login by SSH key for a user who may run `docker` directly or with `sudo` without a password. On the Mac, create `.env.release` in the local copy. Git ignores it.
 
 ```bash
-CARDLOOP_IMAGE=cardloop:previous docker compose up -d --wait
+LIVE_URL=https://crm.example.com
+LIVE_SSH=user@203.0.113.10
+LIVE_KEY=$HOME/.ssh/your_key
+LIVE_DIR=/opt/cardloop
+LIVE_WATCH="https://another-site.example.com https://third-site.example.com"
 ```
 
-If it did, the old version may not understand the new tables. Go back to the old code and restore the backup you took before updating. Anything saved since then is lost.
+### If a release needs a person
 
-```bash
-git checkout <old commit>
-docker tag cardloop:previous cardloop:latest
-./scripts/restore.sh backups/cardloop-YYYYMMDD-HHMMSS
-```
+The log is `.git/cardloop-deploy.log` in the app's folder on the server. If it ends with `NEEDS A PERSON NOW`, going back failed too. The backup's name is in the log, and [Restore](#restore) brings the data back.
 
 ## Back up
 

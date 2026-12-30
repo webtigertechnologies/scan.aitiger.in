@@ -36,7 +36,7 @@ To try the whole production setup on your computer instead, use Docker Compose. 
 docker compose up -d --build --wait
 ```
 
-For a real server, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+For a real server, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Changes are shown locally, approved and then released: [how](docs/DEPLOYMENT.md#show-approve-release).
 
 ## Commands
 

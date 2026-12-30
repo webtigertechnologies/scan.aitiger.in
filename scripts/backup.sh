@@ -8,7 +8,8 @@ umask 077
 mkdir -p "$dir"
 # A backup keeps the ending .part until it is complete and checked.
 docker compose exec -T postgres pg_dump -U cardloop -d cardloop -Fc > "$dir/$name.dump.part"
-docker compose exec -T web tar -C /data/uploads -czf - . > "$dir/$name.files.tgz.part"
+# A container of its own, so this also works while the app is stopped.
+docker compose run --rm --no-deps -T --entrypoint tar web -C /data/uploads -czf - . < /dev/null > "$dir/$name.files.tgz.part"
 docker compose exec -T postgres pg_restore --list < "$dir/$name.dump.part" > /dev/null
 tar -tzf "$dir/$name.files.tgz.part" > /dev/null
 mv "$dir/$name.dump.part" "$dir/$name.dump"
