@@ -16,7 +16,8 @@ Last updated: 30 December 2026
 8. ✓ Docker, HTTPS, backup, restore, documentation
 9. ✓ Super admin panel: workspaces, plans, suspension, accounts, admin log
 10. ✓ Everything under Settings: own mailbox, selfie frame, CRM sync, preferences, analytics, enquiries, support
-11. Waiting: real credentials, then a live check of each service
+11. ✓ Signing in with a mobile number and a code, and the company number that sends it
+12. Waiting: real credentials, then a live check of each service
 
 ## How each part was checked
 
@@ -33,11 +34,12 @@ Last updated: 30 December 2026
 | My profile: digital card, public page, inquiries | Automated tests, and by hand in a browser at desktop and phone size |
 | Own domain for a card | Tested with a **stand-in for DNS** and with Caddy using a local certificate. **No real domain has been connected.** |
 | Own mailbox (password and Microsoft sign-in), email after a scan, HubSpot, Zoho CRM, Salesforce | Automated tests against **local stand-ins**. No real mailbox or CRM has been connected. |
+| Mobile sign-in, company number for codes | Automated tests with the fixed test code and against a **local stand-in** for Meta, and by hand in a browser. **No code was ever sent on real WhatsApp.** |
 | Preferences, selfie frame, Excel import, visits, enquiries, support chat, light and dark | Automated tests, and by hand in a browser at desktop and phone size |
 | Translating cards | One test against a **stand-in** for Anthropic. Never run on a real card. |
 | Server SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
-Test totals: 88 unit tests and 83 full-app tests.
+Test totals: 91 unit tests and 93 full-app tests.
 
 ## Needed from the owner
 
@@ -45,6 +47,7 @@ Test totals: 88 unit tests and 83 full-app tests.
 | --- | --- |
 | Going online | A VPS, a domain, privacy notice and terms |
 | WhatsApp | Meta app ID, a **newly reset** app secret, Embedded Signup configuration ID, Advanced Access for `whatsapp_business_management` and `whatsapp_business_messaging`, a test number, payment method |
+| Mobile sign-in | The company's own WhatsApp Business Platform number, a permanent access token and an approved authentication template |
 | Google | OAuth client ID and secret, then Google's verification |
 | Email | SMTP account and DNS records |
 | Outlook mailboxes | A Microsoft app registration |
@@ -63,6 +66,8 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 - Showing Google ratings on a card (needs a Google Places key)
 - WhatsApp campaigns to many people, message sequences and flows
 - Checkout and payments
+- Inviting a teammate by mobile number. Invitations go to an email address, and the invited person makes an account with it.
+- Signing in with numbers from outside India
 - Two-step sign-in (only prepared in the data model)
 - Collecting email bounces that arrive later
 - Creating templates with media headers, and carousel, authentication, flow or catalogue templates
@@ -73,6 +78,8 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 ## Decisions made on the way
 
 - The product is called AITIGER. `APP_NAME` changes the name in the app. Internal names (database, containers, folders, webhook headers) still say `cardloop`, so that running copies and connected services keep working.
+- Mobile sign-in stays hidden until a super admin has connected and tested the company number. Email and password always keep working, so nobody is locked out before that.
+- Codes have six digits. The fixed test code works only when the app's address is localhost.
 - PostgreSQL holds the truth and Redis only the queue, so losing Redis loses no work.
 - A message whose result is unknown is never sent again without a person's decision.
 - Every card is checked by a person before it becomes a contact.

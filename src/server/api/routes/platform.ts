@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { deletePlan, getWorkspace, listLog, listPeople, listPlans, listWorkspaces, overview, reactivate, savePlan, sendReset, setPlan, signOutPerson, suspend } from "../../services/platform";
+import { checkSender, confirmTest, getSender, removeSender, saveSender, setSenderOn, testSender } from "../../services/login-codes";
+import { mobile, typedCode } from "./auth";
 import { pageOf, paging, platform } from "../router";
 
 const limit = (min: number) => z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number("Enter a whole number, or leave it empty.").int("Enter a whole number.").min(min).max(1_000_000_000).nullable());
@@ -33,3 +35,13 @@ platform.get("platform/log", { query: paging }, async ({ query }) => {
   const { rows, total } = await listLog({}, query);
   return pageOf(rows, total, query);
 });
+
+// The company's WhatsApp number for sign-in codes. What is stored is never sent back.
+const access = z.object({ wabaId: z.string().trim().regex(/^\d{5,25}$/, "The account ID is a long number."), token: z.string().trim().min(20, "Paste the whole access token.").max(1000), appSecret: z.string().trim().max(100).optional() });
+platform.get("platform/login-sender", {}, async () => ({ data: await getSender() }));
+platform.post("platform/login-sender/check", { body: access }, ({ body }) => checkSender(body));
+platform.put("platform/login-sender", { body: access.extend({ phoneNumberId: z.string().regex(/^\d{5,25}$/), templateName: z.string().max(600), templateLanguage: z.string().max(20) }) }, ({ ctx, body }) => saveSender(ctx, body));
+platform.post("platform/login-sender/test", { body: z.object({ phone: mobile }) }, ({ ctx, body }) => testSender(ctx, body.phone));
+platform.post("platform/login-sender/test/verify", { body: typedCode }, ({ ctx, body }) => confirmTest(ctx, body.id, body.code));
+platform.put("platform/login-sender/on", { body: z.object({ on: z.boolean() }) }, ({ ctx, body }) => setSenderOn(ctx, body.on));
+platform.del("platform/login-sender", {}, ({ ctx }) => removeSender(ctx));

@@ -30,7 +30,7 @@ export default async function Page({ searchParams }: PageProps<"/settings/email"
         </Card>
       ) : (
         <>
-          <Card title="Gmail, or an address on your own domain"><MailboxForm address={box?.kind === "smtp" ? box.address : c.user.email} name={box?.fromName ?? c.user.name} /></Card>
+          <Card title="Gmail, or an address on your own domain"><MailboxForm address={box?.kind === "smtp" ? box.address : (c.user.email ?? "")} name={box?.fromName ?? c.user.name} /></Card>
           <Card title="Outlook and Microsoft 365">
             {microsoftConfigured() ? <><p>You sign in at Microsoft. {env().APP_NAME} may then send as you, and cannot read your mail.</p><div><SignInButton to="mailbox/microsoft/connect">Sign in with Microsoft</SignInButton></div></> : <p className="note warn">This server has no Microsoft sign-in set up yet, so Outlook cannot be connected.{c.can("ADMIN") && <> It needs <span className="mono">MICROSOFT_CLIENT_ID</span> and <span className="mono">MICROSOFT_CLIENT_SECRET</span>. The steps are in docs/INTEGRATIONS.md.</>}</p>}
           </Card>

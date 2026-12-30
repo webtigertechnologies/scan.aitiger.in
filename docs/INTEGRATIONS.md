@@ -8,6 +8,7 @@ All server settings are described in [.env.example](../.env.example). After chan
 | --- | --- | --- |
 | Accounts, contacts, card reading, follow-ups, reports, Excel and CSV | Nothing | Nothing |
 | WhatsApp | Not possible, shown as not connected | Meta app, Embedded Signup and a public HTTPS address |
+| Signing in with a mobile number | A fixed test code | The company's WhatsApp number and an approved template |
 | Google Sheets, Contacts, Calendar | A Google OAuth client | The same, plus Google's app verification |
 | Sending from a person's own Gmail or domain address | An app password or mailbox password | The same |
 | Sending from Outlook or Microsoft 365 | A Microsoft app registration | The same |
@@ -89,6 +90,22 @@ Do this once with your own test account before inviting customers:
 - Each message has its own key, so a double click sends once.
 - Temporary errors and rate limits are retried with growing waits, up to five tries. A final refusal is shown with Meta's reason.
 - If the connection breaks and it is not known whether Meta accepted a message, it is marked Uncertain. Meta's later status report settles it, or a person confirms sending again.
+
+## Mobile sign-in (codes from the company number)
+
+This is the company's own number, separate from every customer's WhatsApp connection. Until it is connected, tested and turned on, people see only email and password.
+
+1. In Meta, you need a WhatsApp Business Account with a phone number that is registered on the WhatsApp Business Platform.
+2. In **WhatsApp Manager > Message templates**, create a template of the category **Authentication** with the **Copy code** button, and wait until Meta approves it. Set the code to expire after 5 minutes.
+3. In **Business settings > System users**, make a system user with access to the app and the WhatsApp account. Generate a token that does not expire, with `whatsapp_business_messaging` and `whatsapp_business_management`.
+4. In the app, open **Super admin > Mobile sign-in**. Enter the account ID and the token, choose the number and the template, and save.
+5. Send yourself a test code and enter it. Then choose **Turn on mobile sign-in**.
+
+Meta charges for each code. Only Indian mobile numbers can sign in.
+
+People who already have an email account add their number under **Settings > My account**. If they enter it on the sign-in page first, the app offers a new account instead.
+
+To try it without WhatsApp on your own computer, set `LOGIN_TEST_CODE=123456` in `.env`. The app shows the code on the page. A server ignores this setting.
 
 ## Google
 

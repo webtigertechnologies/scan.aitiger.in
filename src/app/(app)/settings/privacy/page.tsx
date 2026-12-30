@@ -3,7 +3,7 @@ import { Badge, Card, Field, Pager, words } from "@/components/ui";
 import { db } from "@/server/db";
 import { pageCtx, pageNo, search } from "@/server/page";
 import { SubPage } from "@/components/settings";
-import { nameMap } from "@/server/services/accounts";
+import { nameMap, recentlySignedIn } from "@/server/services/accounts";
 
 export const metadata = { title: "Privacy and security" };
 export default async function Page({ searchParams }: PageProps<"/settings/privacy">) {
@@ -11,6 +11,8 @@ export default async function Page({ searchParams }: PageProps<"/settings/privac
   const o = { organisationId: c.orgId };
   const admin = c.can("ADMIN");
   const page = pageNo(s);
+  const { passwordHash } = await db.user.findUniqueOrThrow({ where: { id: c.userId }, select: { passwordHash: true } });
+  const fresh = await recentlySignedIn(c);
   const [org, sessions, exports, logs, logTotal, names] = await Promise.all([
     db.organisation.findUniqueOrThrow({ where: { id: c.orgId } }),
     db.session.findMany({ where: { userId: c.userId, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" } }),
@@ -22,7 +24,7 @@ export default async function Page({ searchParams }: PageProps<"/settings/privac
   return (
     <SubPage wide title="Privacy and security">
       <div className="half two">
-        <Card title="Password"><ActionForm to="me/password" submit="Change password" done="Changed. Other devices were signed out." reset><Field label="Current password"><input name="current" type="password" autoComplete="current-password" required /></Field><Field label="New password" hint="At least 10 characters."><input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field></ActionForm></Card>
+        <Card title="Password">{!passwordHash ? <p>You sign in with a code sent to your mobile number, so there is no password. You can change the number under <a href="/settings/account">My account</a>.</p> : <ActionForm to="me/password" submit="Change password" done="Changed. Other devices were signed out." reset><Field label="Current password"><input name="current" type="password" autoComplete="current-password" required /></Field><Field label="New password" hint="At least 10 characters."><input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field></ActionForm>}</Card>
         <Card title="Devices">
           <p>Signed in on {sessions.length} {sessions.length === 1 ? "device" : "devices"}.</p>
           <ul className="plain small stack-s">{sessions.slice(0, 5).map((x) => <li key={x.id}>{/Mobile|Android|iPhone/.test(x.userAgent ?? "") ? "Phone" : "Computer"}, last used {c.when(x.lastSeenAt)}{x.id === c.sessionId && " (this one)"}</li>)}</ul>
@@ -41,8 +43,8 @@ export default async function Page({ searchParams }: PageProps<"/settings/privac
           </Card>
         )}
         <Card title="Delete my account">
-          <p>This removes your name, email, sign-in, digital card and connected mailbox. Contacts and notes stay with the workspace.</p>
-          <ActionForm to="me/delete" submit="Delete my account" danger next="/signin"><Field label="Your password"><input name="password" type="password" autoComplete="current-password" required /></Field></ActionForm>
+          <p>This removes your name, email, mobile number, sign-in, digital card and connected mailbox. Contacts and notes stay with the workspace.</p>
+          {passwordHash ? <ActionForm to="me/delete" submit="Delete my account" danger next="/signin"><Field label="Your password"><input name="password" type="password" autoComplete="current-password" required /></Field></ActionForm> : fresh ? <ActionButton className="btn danger" to="me/delete" next="/signin" confirm="Delete your account for good?">Delete my account</ActionButton> : <p className="note">To protect your account, sign out, sign in again and come back here within ten minutes.</p>}
         </Card>
         {c.role === "OWNER" && (
           <Card title="Delete this workspace">

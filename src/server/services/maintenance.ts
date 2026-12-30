@@ -76,6 +76,7 @@ export async function retention() {
   await db.syncJob.deleteMany({ where: { status: { in: ["DONE", "CANCELLED"] }, updatedAt: { lt: ago(14 * 1440) } } });
   await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await db.passwordResetToken.deleteMany({ where: { expiresAt: { lt: ago(1440) } } });
+  await db.loginCode.deleteMany({ where: { expiresAt: { lt: ago(1440) } } });
   await db.whatsAppOnboarding.deleteMany({ where: { createdAt: { lt: ago(30 * 1440) } } });
   await db.assistantState.deleteMany({ where: { expiresAt: { lt: new Date() } } });
 }
@@ -103,7 +104,7 @@ export async function buildExport(id: string) {
     const data = {
       exportedAt: new Date().toISOString(),
       organisation: await db.organisation.findUnique({ where: { id: job.organisationId } }),
-      members: await db.membership.findMany({ ...w, include: { user: { select: { name: true, email: true, timezone: true, locale: true } } } }),
+      members: await db.membership.findMany({ ...w, include: { user: { select: { name: true, email: true, phone: true, timezone: true, locale: true } } } }),
       contacts: await db.contact.findMany({ ...w, include: { methods: true, addresses: true, tags: { include: { tag: true } }, notes: true, consents: true, assignments: true } }),
       scans: await db.cardScan.findMany(w),
       tasks: await db.task.findMany({ ...w, include: { history: true, reminders: true } }),

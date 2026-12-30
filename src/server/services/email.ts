@@ -57,7 +57,7 @@ export async function deliverEmail(id: string) {
       to: m.toAddress,
       subject: m.subject,
       text: m.body,
-      replyTo: sender?.email,
+      replyTo: sender?.email ?? undefined,
       attachments: await Promise.all(files.map(async (f) => ({ filename: f.fileName, content: await readFileData(f), contentType: f.mimeType }))),
       // Mail programs show their own "unsubscribe" button for this.
       headers: m.purpose === "contact" && m.dedupeKey && m.organisationId ? { "List-Unsubscribe": `<${optOutLink(m.organisationId, m.toAddress)}>` } : undefined,

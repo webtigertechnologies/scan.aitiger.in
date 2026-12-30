@@ -10,6 +10,7 @@ This describes what the software does. It is not a certification and not legal a
 | Card photos, attachments, received media, recordings, exports | Private file store | |
 | Waiting jobs, rate-limit counters | Redis (record IDs, not contact data) | |
 | WhatsApp messages and media | PostgreSQL and file store | Meta, for that customer's own account |
+| Mobile numbers and codes for signing in | PostgreSQL (codes only as a hash) | Meta, through the company's own number |
 | Card photos | | Google Cloud Vision or Anthropic, **only if turned on** |
 | Voice notes, recordings | | The transcription service, **only if turned on** |
 | Contacts and follow-ups | | Google, a CRM, a webhook or a mail server, **only if connected** |
@@ -21,6 +22,9 @@ With the default settings, card reading stays on your server.
 - **Separate workspaces.** Every request is tied to the signed-in workspace, and every record is looked up by both its ID and that workspace. A guessed ID gives "not found". The tests cover this for contacts, notes, tasks, files and conversations.
 - **Super admin.** The only code that looks across workspaces for a person is in `src/server/services/platform.ts`. It returns account names and emails, counts and states, never contacts, messages, files or tokens. The right is given only by a command on the server and checked on every request. To everyone else the panel answers "not found". The support chat (`support.ts`) shows only what people wrote to support. There is no way to sign in as a customer.
 - **Sign-in.** Passwords are hashed with Argon2id. Sessions are random, stored only as a hash, last 30 days, and use an `HttpOnly`, `SameSite=Lax`, `Secure` cookie. Changing the password signs out other devices. Attempts are limited by address and by account.
+- **Sign-in codes.** Six digits, valid for 5 minutes and 5 tries, stored only as a keyed hash. A code belongs to the browser request that asked for it. Each number can get 5 codes an hour and 10 a day. The answer does not reveal whether a number has an account until the code is right. Whoever controls the number controls the account, so a number that a phone company gives to someone else opens the old owner's account until they change it.
+- **Fixed test code.** `LOGIN_TEST_CODE` would open every account, so the app ignores it unless `APP_URL` is localhost.
+- **Company number.** Its access token and app secret are encrypted, never shown again, and used only for sign-in codes.
 - **Requests.** Input is checked on the server. A write must come from the app's own address. Pages use a strict content security policy with a new code on every request, and Meta's script is allowed only on the page that connects WhatsApp.
 - **Files.** The real type is read from the content, not the name. Sizes are limited. Files are served only after a permission check. The one public kind is a picture or video on a published card, and card pictures are redrawn first, which removes hidden details such as the place.
 - **Outgoing webhooks.** Only public `https` addresses. The address is checked again at the moment of connecting, and redirects are not followed.

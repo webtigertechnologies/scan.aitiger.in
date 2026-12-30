@@ -3,15 +3,19 @@ import { Badge, Card, Empty, Head, words } from "@/components/ui";
 import { aiConfigured } from "@/server/adapters/ai";
 import { emailConfigured } from "@/server/adapters/email";
 import { env, googleConfigured, metaConfigured } from "@/server/env";
+import { loginName } from "@/lib/mobile";
 import { adminCtx } from "@/server/page";
+import { codeMode } from "@/server/services/login-codes";
 import { listWorkspaces, overview, queueHealth } from "@/server/services/platform";
 
 const QUEUE: Record<string, string> = { "webhook-in": "Events from Meta", "webhook-out": "CRM webhooks", sync: "Google sync", scan: "Card reading", whatsapp: "WhatsApp", email: "Email", maintenance: "Clean-up and exports" };
 export default async function Page() {
   const c = await adminCtx();
   const [o, queues, recent] = await Promise.all([overview(), queueHealth(), listWorkspaces({}, { page: 1, pageSize: 5 })]);
+  const codes = await codeMode();
   const setup: [string, boolean, string, string][] = [
     ["WhatsApp (Meta)", metaConfigured(), "Settings present", "Not set up"],
+    ["Mobile sign-in", codes !== "off", codes === "test" ? "Test code only" : "On", "Off, email and password only"],
     ["Google", googleConfigured(), "Settings present", "Not set up"],
     ["Email", emailConfigured(), "Settings present", "Not set up"],
     ["AI card reading", aiConfigured(), "Settings present", "Off, basic reading is used"],
@@ -29,7 +33,7 @@ export default async function Page() {
         <Link className="stat" href="/admin/workspaces?status=deleting"><b className="num">{c.num(o.deleting)}</b><span>Being deleted</span></Link>
       </div>
       <Card flush title="Newest workspaces" action={<Link className="btn sm" href="/admin/workspaces">See all</Link>}>
-        {recent.rows.length ? <ul className="plain list">{recent.rows.map((w) => <li key={w.id}><div className="grow"><Link className="strong" href={`/admin/workspaces/${w.id}`}>{w.name}</Link><div className="small soft">{w.owner?.email ?? "No owner"}, joined {c.day(w.createdAt)}</div></div><Badge s={w.status} /></li>)}</ul> : <Empty>No workspaces yet.</Empty>}
+        {recent.rows.length ? <ul className="plain list">{recent.rows.map((w) => <li key={w.id}><div className="grow"><Link className="strong" href={`/admin/workspaces/${w.id}`}>{w.name}</Link><div className="small soft">{w.owner ? loginName(w.owner) : "No owner"}, joined {c.day(w.createdAt)}</div></div><Badge s={w.status} /></li>)}</ul> : <Empty>No workspaces yet.</Empty>}
       </Card>
       <div className="half">
         <Card title="Customers' WhatsApp connections">
@@ -37,7 +41,7 @@ export default async function Page() {
         </Card>
         <Card title="Server setup">
           <ul className="plain stack-s">{setup.map(([name, on, yes, no]) => <li key={name} className="row between"><span>{name}</span><span className="small soft">{on ? yes : no}</span></li>)}</ul>
-          <p className="small soft">These come from the server&apos;s .env file. &quot;Present&quot; does not mean the connection was tested.</p>
+          <p className="small soft">Mobile sign-in has its own page in this panel. The rest comes from the server&apos;s .env file. &quot;Present&quot; does not mean the connection was tested.</p>
         </Card>
         <Card title="Background work">
           {queues ? <table><thead><tr><th>Queue</th><th className="r">Waiting</th><th className="r">Failed</th></tr></thead><tbody>{queues.map((q) => <tr key={q.name}><td>{QUEUE[q.name] ?? words(q.name)}</td><td className="r num">{q.waiting}</td><td className="r num" style={q.failed ? { color: "var(--bad)", fontWeight: 600 } : undefined}>{q.failed}</td></tr>)}</tbody></table> : <p className="note bad">The job queue cannot be reached. New work is saved and runs once the queue is back.</p>}

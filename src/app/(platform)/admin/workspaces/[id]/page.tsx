@@ -5,6 +5,7 @@ import { ActionButton, ActionForm, Modal } from "@/components/client";
 import { AdminLog } from "@/components/platform";
 import { Badge, Card, Field, Head, words } from "@/components/ui";
 import { AppError } from "@/server/errors";
+import { loginName } from "@/lib/mobile";
 import { adminCtx } from "@/server/page";
 import { getWorkspace, listPlans } from "@/server/services/platform";
 
@@ -41,7 +42,7 @@ export default async function Page({ params }: PageProps<"/admin/workspaces/[id]
       </div>
       <div className="card flush scroll"><div className="card-head"><h2>People</h2></div><table className="cards">
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th></tr></thead>
-        <tbody>{w.memberships.map((m) => <tr key={m.id}><td className="strong">{m.user.name}</td><td>{m.user.deletedAt ? "" : <Link href={`/admin/people?q=${encodeURIComponent(m.user.email)}`}>{m.user.email}</Link>}</td><td>{words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td></tr>)}</tbody>
+        <tbody>{w.memberships.map((m) => <tr key={m.id}><td className="strong">{m.user.name}</td><td>{m.user.deletedAt ? "" : <Link href={`/admin/people?q=${encodeURIComponent(m.user.email ?? m.user.phone ?? "")}`}>{loginName(m.user)}</Link>}</td><td>{words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td></tr>)}</tbody>
       </table></div>
       <Card flush title="Admin actions on this workspace"><AdminLog rows={w.log} when={c.when} /></Card>
     </>

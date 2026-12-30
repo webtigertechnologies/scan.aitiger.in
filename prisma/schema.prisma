@@ -24,9 +24,13 @@ enum MembershipStatus {
 
 model User {
   id              String    @id @default(cuid(2))
-  email           String    @unique
+  /// Null for people who signed up with a mobile number. Every account has an email or a phone.
+  email           String?   @unique
+  /// E.164, proven with a code. Signs the person in.
+  phone           String?   @unique
   name            String
-  passwordHash    String
+  /// Null when the person signs in with codes only.
+  passwordHash    String?
   timezone        String    @default("Asia/Kolkata")
   locale          String    @default("en-IN")
   notifyInApp     Boolean   @default(true)
@@ -70,6 +74,52 @@ model PasswordResetToken {
   usedAt    DateTime?
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum CodePurpose {
+  /// Sign in, or start a new account.
+  SIGN_IN
+  /// Add or change the number of an account that is signed in.
+  LINK
+  /// A server administrator trying out the company number.
+  TEST
+}
+
+/// A one-time code. Only a keyed hash is kept.
+model LoginCode {
+  id        String      @id @default(cuid(2))
+  phone     String
+  purpose   CodePurpose
+  /// Who asked, for LINK and TEST. The code works only for them.
+  userId    String?
+  codeHash  String
+  attempts  Int         @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime    @default(now())
+
+  @@index([phone, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+/// The company's own WhatsApp number that sends sign-in codes. At most one row. Not a customer's connection.
+model LoginSender {
+  id               String    @id @default("company")
+  wabaId           String
+  phoneNumberId    String
+  displayNumber    String?
+  verifiedName     String?
+  tokenEnc         String
+  appSecretEnc     String?
+  templateName     String
+  templateLanguage String
+  /// A code sent with exactly these settings arrived and was typed in.
+  testedAt         DateTime?
+  enabled          Boolean   @default(false)
+  /// Meta's answer to the last code that could not be sent.
+  lastError        String?
+  lastErrorAt      DateTime?
+  updatedAt        DateTime  @updatedAt
 }
 
 enum OrgKind {

@@ -53,7 +53,7 @@ export async function myCard(ctx: Pick<Ctx, "orgId" | "userId" | "user" | "org">
     const p = await db.digitalProfile.findUnique({ where, include });
     if (p) return { ...p, card: fullCard(p.card) };
     const org = await db.organisation.findUniqueOrThrow({ where: { id: ctx.orgId }, select: { kind: true } });
-    const card: CardData = { ...EMPTY, name: ctx.user.name, email: ctx.user.email, business: { ...EMPTY.business, name: org.kind === "TEAM" ? ctx.org.name : "" } };
+    const card: CardData = { ...EMPTY, name: ctx.user.name, email: ctx.user.email ?? "", phone: ctx.user.phone ?? "", business: { ...EMPTY.business, name: org.kind === "TEAM" ? ctx.org.name : "" } };
     const base = slugOf(ctx.user.name);
     const slug = i === 0 ? base : `${base}-${i < 3 ? i + 1 : randomToken(4).replace(/[^a-z0-9]/gi, "").toLowerCase() || i}`;
     // Fails when the address is taken or another tab was first. Either way, look again.

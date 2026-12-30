@@ -27,12 +27,14 @@ export class MetaError extends Error {
 // Throttling and "try again" codes from Meta's Cloud API error reference.
 const RETRYABLE = new Set([1, 2, 4, 80007, 130429, 131016, 131048, 131056, 133004]);
 
-type Opts = { token?: string; query?: Record<string, string>; json?: unknown; form?: FormData; headers?: Record<string, string>; url?: string };
+/** The secret of the app that owns the token. Null when unknown. Left out, it is this server's own Meta app. */
+type Proof = string | null;
+type Opts = { token?: string; query?: Record<string, string>; json?: unknown; form?: FormData; headers?: Record<string, string>; url?: string; proof?: Proof };
 
 async function call<T>(method: string, path: string, o: Opts = {}): Promise<T> {
   const url = new URL(o.url ?? `${base()}/${path}`);
   for (const [k, v] of Object.entries(o.query ?? {})) url.searchParams.set(k, v);
-  const secret = env().META_APP_SECRET;
+  const secret = o.proof === undefined ? env().META_APP_SECRET : o.proof;
   if (o.token && secret) url.searchParams.set("appsecret_proof", createHmac("sha256", secret).update(o.token).digest("hex"));
   let r: Response;
   try {
@@ -74,11 +76,11 @@ export type Phone = { id: string; display_phone_number?: string; verified_name?:
 export type MetaTemplate = { id: string; name: string; language: string; category: string; status: string; rejected_reason?: string; parameter_format?: string; quality_score?: { score?: string } | string; components: TemplateComponent[] };
 type Page<T> = { data: T[]; paging?: { cursors?: { after?: string }; next?: string } };
 
-async function all<T>(path: string, token: string, query: Record<string, string>): Promise<T[]> {
+async function all<T>(path: string, token: string, query: Record<string, string>, proof?: Proof): Promise<T[]> {
   const out: T[] = [];
   let after: string | undefined;
   for (let i = 0; i < 50; i++) {
-    const p: Page<T> = await call("GET", path, { token, query: { ...query, ...(after ? { after } : {}) } });
+    const p: Page<T> = await call("GET", path, { token, proof, query: { ...query, ...(after ? { after } : {}) } });
     out.push(...p.data);
     after = p.paging?.next ? p.paging.cursors?.after : undefined;
     if (!after) break;
@@ -99,7 +101,7 @@ export const graph = {
     return r.data;
   },
   waba: (id: string, token: string) => call<{ id: string; name?: string; account_review_status?: string; owner_business_info?: { id?: string } }>("GET", id, { token, query: { fields: "id,name,account_review_status,owner_business_info" } }),
-  phones: (waba: string, token: string) => all<Phone>(`${waba}/phone_numbers`, token, { fields: "id,display_phone_number,verified_name,quality_rating,code_verification_status,status,whatsapp_business_manager_messaging_limit", limit: "100" }),
+  phones: (waba: string, token: string, proof?: Proof) => all<Phone>(`${waba}/phone_numbers`, token, { fields: "id,display_phone_number,verified_name,quality_rating,code_verification_status,status,whatsapp_business_manager_messaging_limit", limit: "100" }, proof),
   subscribe: (waba: string, token: string) => call<{ success: boolean }>("POST", `${waba}/subscribed_apps`, { token }),
   async isSubscribed(waba: string, token: string) {
     const r = await call<{ data: { whatsapp_business_api_data?: { id?: string } }[] }>("GET", `${waba}/subscribed_apps`, { token });
@@ -110,13 +112,13 @@ export const graph = {
   revoke: (token: string) => call<unknown>("GET", "oauth/revoke", { query: { client_id: app().id, client_secret: app().secret, revoke_token: token, access_token: app().token } }),
 
   // ── Templates
-  templates: (waba: string, token: string) => all<MetaTemplate>(`${waba}/message_templates`, token, { fields: "id,name,language,category,status,rejected_reason,parameter_format,quality_score,components", limit: "100" }),
+  templates: (waba: string, token: string, proof?: Proof) => all<MetaTemplate>(`${waba}/message_templates`, token, { fields: "id,name,language,category,status,rejected_reason,parameter_format,quality_score,components", limit: "100" }, proof),
   createTemplate: (waba: string, token: string, t: { name: string; language: string; category: string; parameter_format: string; components: TemplateComponent[] }) =>
     call<{ id: string; status: string; category: string }>("POST", `${waba}/message_templates`, { token, json: t }),
 
   // ── Messages
-  send: (phone: string, token: string, payload: Record<string, unknown>) =>
-    call<{ messages: { id: string; message_status?: string }[]; contacts?: { wa_id?: string; user_id?: string }[] }>("POST", `${phone}/messages`, { token, json: { messaging_product: "whatsapp", ...payload } }),
+  send: (phone: string, token: string, payload: Record<string, unknown>, proof?: Proof) =>
+    call<{ messages: { id: string; message_status?: string }[]; contacts?: { wa_id?: string; user_id?: string }[] }>("POST", `${phone}/messages`, { token, proof, json: { messaging_product: "whatsapp", ...payload } }),
   markRead: (phone: string, token: string, messageId: string) => call("POST", `${phone}/messages`, { token, json: { messaging_product: "whatsapp", status: "read", message_id: messageId } }),
   async uploadMedia(phone: string, token: string, file: { data: Buffer; mime: string; name: string }) {
     const form = new FormData();

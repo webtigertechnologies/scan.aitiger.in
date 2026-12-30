@@ -49,19 +49,46 @@ export async function signUp(i: { name: string; email: string; password: string;
   });
 }
 
-async function attributeReferral(tx: Tx, code: string, user: { id: string; email: string }) {
+async function attributeReferral(tx: Tx, code: string, user: { id: string; email: string | null }) {
   const referral = await tx.referral.findUnique({ where: { code: code.toUpperCase() } });
   if (!referral) return;
   const referrer = await tx.user.findUnique({ where: { id: referral.referrerId } });
   if (!referrer) return;
   const flags: string[] = [];
-  const domain = (e: string) => e.split("@")[1];
-  if (domain(referrer.email) === domain(user.email) && !/gmail|outlook|yahoo|hotmail|icloud/.test(domain(user.email) ?? "")) flags.push("same_email_domain");
-  const strip = (e: string) => e.replace(/\+.*@/, "@").replace(/\./g, "");
-  if (strip(referrer.email) === strip(user.email)) flags.push("same_mailbox");
+  // A mobile number belongs to one account, so only emails can give the same person away.
+  const domain = (e: string | null) => e?.split("@")[1];
+  if (domain(user.email) && domain(referrer.email) === domain(user.email) && !/gmail|outlook|yahoo|hotmail|icloud/.test(domain(user.email) ?? "")) flags.push("same_email_domain");
+  const strip = (e: string | null) => e?.replace(/\+.*@/, "@").replace(/\./g, "");
+  if (user.email && strip(referrer.email) === strip(user.email)) flags.push("same_mailbox");
   const recent = await tx.referralReward.count({ where: { referralId: referral.id, createdAt: { gt: new Date(Date.now() - 86400_000) } } });
   if (recent >= 5) flags.push("many_signups_today");
   await tx.referralReward.create({ data: { referralId: referral.id, referredUserId: user.id, flags } });
+}
+
+async function firstWorkspace(userId: string) {
+  const mine = await db.membership.findMany({ where: { userId, status: "ACTIVE" }, include: { organisation: { select: { suspendedAt: true } } }, orderBy: { createdAt: "asc" } });
+  return mine.find((x) => !x.organisation.suspendedAt) ?? mine[0];
+}
+
+/** Signs in the owner of a number that was just proven with a code. Null when no account uses it. */
+export async function signInByPhone(phone: string) {
+  const user = await db.user.findUnique({ where: { phone } });
+  if (!user || user.deletedAt) return null;
+  const m = await firstWorkspace(user.id);
+  if (m) await audit({ orgId: m.organisationId, userId: user.id }, "auth.sign_in", undefined, { with: "mobile" });
+  return { userId: user.id, orgId: m?.organisationId ?? null };
+}
+
+/** A new account without email or password. The number must already be proven. */
+export async function signUpByPhone(i: { name: string; phone: string; workspace?: string; timezone: string; referralCode?: string }) {
+  if (!env().SIGNUP_ENABLED) throw forbidden("Sign-up is closed. Ask for an invitation.");
+  if (await db.user.findUnique({ where: { phone: i.phone } })) throw conflict("An account with this number already exists. Sign in instead.");
+  return db.$transaction(async (tx) => {
+    const user = await tx.user.create({ data: { name: i.name, phone: i.phone, timezone: i.timezone } });
+    const org = await createOrg(tx, user.id, i.workspace || `${i.name}'s workspace`, i.workspace ? "TEAM" : "INDIVIDUAL", i.timezone);
+    if (i.referralCode) await attributeReferral(tx, i.referralCode, user);
+    return { userId: user.id, orgId: org.id };
+  });
 }
 
 export async function signIn(email: string, password: string) {
@@ -69,8 +96,7 @@ export async function signIn(email: string, password: string) {
   // Always run one hash so response time does not reveal whether the account exists.
   dummy ??= hashPassword("not-a-real-password");
   const ok = await verify(user?.passwordHash ?? (await dummy), password).catch(() => false);
-  const mine = user ? await db.membership.findMany({ where: { userId: user.id, status: "ACTIVE" }, include: { organisation: { select: { suspendedAt: true } } }, orderBy: { createdAt: "asc" } }) : [];
-  const m = mine.find((x) => !x.organisation.suspendedAt) ?? mine[0];
+  const m = user ? await firstWorkspace(user.id) : undefined;
   if (!user || !ok || user.deletedAt) {
     if (user && m) await audit({ orgId: m.organisationId, userId: user.id }, "auth.sign_in_failed");
     throw new AppError(401, "bad_credentials", "Email or password is incorrect.");
@@ -84,7 +110,7 @@ export async function requestReset(email: string) {
   if (!user || user.deletedAt) return;
   const token = randomToken();
   await db.passwordResetToken.create({ data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 3600_000) } });
-  await sendSystemEmail(user.email, "Reset your password", `Open this link within one hour to choose a new password:\n\n${env().APP_URL}/reset?token=${token}\n\nIf you did not ask for this, ignore this email.`, "password_reset");
+  await sendSystemEmail(email, "Reset your password", `Open this link within one hour to choose a new password:\n\n${env().APP_URL}/reset?token=${token}\n\nIf you did not ask for this, ignore this email.`, "password_reset");
 }
 
 export async function resetPassword(token: string, password: string) {
@@ -104,10 +130,30 @@ export async function resetPassword(token: string, password: string) {
 
 export async function changePassword(ctx: Ctx, current: string, next: string) {
   const user = await db.user.findUniqueOrThrow({ where: { id: ctx.userId } });
+  if (!user.passwordHash) throw badRequest("This account signs in with a mobile number and has no password.");
   if (!(await verify(user.passwordHash, current))) throw badRequest("Your current password is incorrect.");
   await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(next) } });
   await db.session.deleteMany({ where: { userId: user.id, id: { not: ctx.sessionId } } });
   await audit(ctx, "auth.password_change");
+}
+
+/** For changes that could lock the owner out: the password, or for accounts without one a recent sign-in. */
+export async function confirmPerson(ctx: Ctx, password?: string) {
+  const user = await db.user.findUniqueOrThrow({ where: { id: ctx.userId } });
+  if (user.passwordHash) {
+    if (!password || !(await verify(user.passwordHash, password).catch(() => false))) throw badRequest("Your password is incorrect.");
+  } else if (!(await recentlySignedIn(ctx))) throw new AppError(403, "sign_in_again", "To protect your account, sign out, sign in again and do this within ten minutes.");
+  return user;
+}
+export const recentlySignedIn = async (ctx: Pick<Ctx, "sessionId">) => (await db.session.count({ where: { id: ctx.sessionId, createdAt: { gt: new Date(Date.now() - 600_000) } } })) > 0;
+
+/** Sets the number that signs this person in, or removes it. A new number must already be proven. */
+export async function setPhone(ctx: Ctx, phone: string | null) {
+  const user = await db.user.findUniqueOrThrow({ where: { id: ctx.userId } });
+  if (!phone && !user.passwordHash) throw badRequest("This number is the only way into your account. Change it instead.");
+  if (phone && (await db.user.findFirst({ where: { phone, id: { not: user.id } } }))) throw conflict("This number already signs in to another account.");
+  await db.user.update({ where: { id: user.id }, data: { phone } });
+  await audit(ctx, phone ? "auth.mobile_set" : "auth.mobile_removed");
 }
 
 // ───────── Invitations and members ─────────
@@ -132,7 +178,7 @@ async function useInvite(tx: Tx, inviteId: string, userId: string) {
   return inv.organisationId;
 }
 
-export async function acceptInvite(token: string, user: { id: string; email: string }) {
+export async function acceptInvite(token: string, user: { id: string; email: string | null }) {
   const inv = await findInvite(token);
   if (inv.email !== user.email) throw forbidden(`This invitation is for ${inv.email}. Sign in with that address.`);
   await checkMemberLimit(inv.organisationId);
@@ -202,9 +248,8 @@ export async function nameMap(orgId: string) {
   return new Map(rows.map((m) => [m.user.id, m.user.name]));
 }
 
-export async function deleteAccount(ctx: Ctx, password: string) {
-  const user = await db.user.findUniqueOrThrow({ where: { id: ctx.userId } });
-  if (!(await verify(user.passwordHash, password))) throw badRequest("Your password is incorrect.");
+export async function deleteAccount(ctx: Ctx, password?: string) {
+  const user = await confirmPerson(ctx, password);
   const owned = await db.membership.findMany({ where: { userId: user.id, role: "OWNER", status: "ACTIVE", organisation: { deletionRequestedAt: null } }, include: { organisation: { select: { name: true } } } });
   for (const m of owned) {
     const others = await db.membership.count({ where: { organisationId: m.organisationId, role: "OWNER", status: "ACTIVE", userId: { not: user.id } } });
@@ -219,7 +264,7 @@ export async function deleteAccount(ctx: Ctx, password: string) {
     await tx.digitalProfile.deleteMany({ where: { userId: user.id } });
     await tx.membership.updateMany({ where: { userId: user.id }, data: { status: "DEACTIVATED", prefs: {} } });
     // Shared records keep an author reference, but the personal details are gone.
-    await tx.user.update({ where: { id: user.id }, data: { email: `deleted-${user.id}@invalid`, name: "Deleted user", passwordHash: "!", deletedAt: new Date() } });
+    await tx.user.update({ where: { id: user.id }, data: { phone: null, email: `deleted-${user.id}@invalid`, name: "Deleted user", passwordHash: "!", deletedAt: new Date() } });
   });
 }
 

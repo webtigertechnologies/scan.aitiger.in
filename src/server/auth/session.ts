@@ -13,7 +13,7 @@ export type Ctx = {
   userId: string;
   orgId: string;
   role: Role;
-  user: { id: string; name: string; email: string; timezone: string; locale: string; isPlatformAdmin: boolean };
+  user: { id: string; name: string; email: string | null; phone: string | null; timezone: string; locale: string; isPlatformAdmin: boolean };
   org: { id: string; name: string; timezone: string; defaultCountry: string; aiAllowed: boolean; features: Record<string, boolean> };
   sessionId: string;
   ip?: string;
@@ -73,12 +73,12 @@ export const currentCtx = cache(async (): Promise<Ctx | null> => {
   // A suspended workspace never falls through to another one: an open tab would save its work in the wrong place.
   const m = memberships.find((x) => x.organisationId === s.activeOrgId) ?? memberships.find((x) => !x.organisation.suspendedAt);
   if (!m || m.organisation.suspendedAt) return null;
-  const { id, name, email, timezone, locale, isPlatformAdmin } = s.user;
+  const { id, name, email, phone, timezone, locale, isPlatformAdmin } = s.user;
   return {
     userId: id,
     orgId: m.organisationId,
     role: m.role,
-    user: { id, name, email, timezone, locale, isPlatformAdmin },
+    user: { id, name, email, phone, timezone, locale, isPlatformAdmin },
     org: {
       id: m.organisation.id,
       name: m.organisation.name,

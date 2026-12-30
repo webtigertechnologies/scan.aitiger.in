@@ -24,7 +24,7 @@ export async function askSupport(ctx: Ctx, body: string) {
   const title = `${ctx.user.name} from ${ctx.org.name} needs help`;
   const href = `/admin/support/${ctx.orgId}/${ctx.userId}`;
   await db.notification.createMany({ data: team.flatMap((u) => u.memberships.map((m) => ({ organisationId: m.organisationId, userId: u.id, title, href }))) });
-  if (emailConfigured()) for (const u of team) await sendSystemEmail(u.email, title, `${body}\n\nAnswer here: ${env().APP_URL}${href}`, "support");
+  if (emailConfigured()) for (const u of team) if (u.email) await sendSystemEmail(u.email, title, `${body}\n\nAnswer here: ${env().APP_URL}${href}`, "support");
 }
 
 export async function answerSupport(a: Admin, orgId: string, userId: string, body: string) {
@@ -34,7 +34,7 @@ export async function answerSupport(a: Admin, orgId: string, userId: string, bod
   await readSupport(orgId, userId, "staff");
   await db.supportMessage.create({ data: { organisationId: orgId, userId, staffId: a.userId, body } });
   await db.notification.create({ data: { organisationId: orgId, userId, title: "Support answered you", body: body.slice(0, 140), href: "/settings/support" } });
-  if (emailConfigured() && u.notifyEmail) await sendSystemEmail(u.email, `${env().APP_NAME} support answered you`, `${body}\n\nReply here: ${env().APP_URL}/settings/support`, "support", orgId);
+  if (emailConfigured() && u.notifyEmail && u.email) await sendSystemEmail(u.email, `${env().APP_NAME} support answered you`, `${body}\n\nReply here: ${env().APP_URL}/settings/support`, "support", orgId);
 }
 
 export const supportWaiting = async () => (await db.supportMessage.groupBy({ by: ["organisationId", "userId"], where: { staffId: null, readAt: null } })).length;

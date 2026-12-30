@@ -63,6 +63,8 @@ export function startMock(port: number) {
       { id: `t2${waba}`, name: "waiting", language: "en", status: "PENDING", category: "MARKETING", parameter_format: "POSITIONAL", components: [{ type: "BODY", text: "Soon" }] },
       { id: `t3${waba}`, name: "reminder", language: "en", status: "APPROVED", category: "UTILITY", parameter_format: "POSITIONAL", components: [{ type: "BODY", text: "Reminder: {{1}} is due {{2}}." }] },
     ]);
+    // Only the company's own account has a template for one-time codes.
+    if (waba.startsWith("1777") && !templates.get(waba)!.some((t) => t.category === "AUTHENTICATION")) templates.get(waba)!.push({ id: `t4${waba}`, name: "login_code", language: "en", status: "APPROVED", category: "AUTHENTICATION", parameter_format: "POSITIONAL", components: [{ type: "BODY", text: "*{{1}}* is your verification code." }, { type: "BUTTONS", buttons: [{ type: "URL", text: "Copy code", url: "https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code=otp{{1}}" }] }] });
     return templates.get(waba)!;
   };
   const err = (status: number, code: number, message: string) => ({ status, body: { error: { message, code, type: "OAuthException" } } });

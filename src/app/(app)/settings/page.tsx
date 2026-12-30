@@ -6,6 +6,7 @@ import { CRM_FORMS } from "@/lib/crm";
 import { eventNow, FRAME_STYLES, NAME_CASES, NAME_FORMATS } from "@/lib/prefs";
 import { aiConfigured } from "@/server/adapters/ai";
 import { db } from "@/server/db";
+import { loginName } from "@/lib/mobile";
 import { pageCtx, search } from "@/server/page";
 import { myCard } from "@/server/services/cards";
 import { prefsOf } from "@/server/services/prefs";
@@ -79,7 +80,7 @@ export default async function Page({ searchParams }: PageProps<"/settings">) {
             <Row icon="gauge" title="Fair use" sub="Your plan, what you have used and what counts as a scan" href="/settings/fair-usage" />
           </Group>
           <Group title="Account and workspace">
-            <Row icon="user" title="My account" sub={c.user.email} href="/settings/account" />
+            <Row icon="user" title="My account" sub={loginName(c.user)} href="/settings/account" />
             <Row icon="team" title="Team" sub="Invite people and choose what they may do" href="/team" />
             {admin && <Row icon="gear" title="Workspace" sub={`${c.org.name}: name, time zone, scanning rules and optional modules`} href="/settings/workspace" />}
             {admin && <Row icon="gauge" title="Background jobs" sub="Work that failed and can be tried again" href="/settings/jobs" />}

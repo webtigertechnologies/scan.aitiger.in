@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge, Empty, Head, Pager } from "@/components/ui";
+import { loginName } from "@/lib/mobile";
 import { adminCtx, pageNo, search } from "@/server/page";
 import { listPlans, listWorkspaces } from "@/server/services/platform";
 
@@ -21,7 +22,7 @@ export default async function Page({ searchParams }: PageProps<"/admin/workspace
       </form>
       <div className="card flush scroll">{rows.length ? <table>
         <thead><tr><th>Workspace</th><th>Owner</th><th>Status</th><th>Plan</th><th className="r">People</th><th className="r">Scans this month</th><th className="r">Messages this month</th><th>Last activity</th></tr></thead>
-        <tbody>{rows.map((w) => <tr key={w.id}><td><Link className="strong" href={`/admin/workspaces/${w.id}`}>{w.name}</Link><div className="small soft">Joined {c.day(w.createdAt)}</div></td><td>{w.owner ? <>{w.owner.name}<div className="small soft">{w.owner.email}</div></> : "No owner"}</td><td><Badge s={w.status} label={w.status === "DELETING" ? "Being deleted" : undefined} /></td><td>{w.plan ?? <span className="soft">Default</span>}</td><td className="r num">{w.members}</td><td className="r num">{c.num(w.scans)}</td><td className="r num">{c.num(w.messages)}</td><td className="small">{w.lastActivity ? c.day(w.lastActivity) : "None yet"}</td></tr>)}</tbody>
+        <tbody>{rows.map((w) => <tr key={w.id}><td><Link className="strong" href={`/admin/workspaces/${w.id}`}>{w.name}</Link><div className="small soft">Joined {c.day(w.createdAt)}</div></td><td>{w.owner ? <>{w.owner.name}<div className="small soft">{loginName(w.owner)}</div></> : "No owner"}</td><td><Badge s={w.status} label={w.status === "DELETING" ? "Being deleted" : undefined} /></td><td>{w.plan ?? <span className="soft">Default</span>}</td><td className="r num">{w.members}</td><td className="r num">{c.num(w.scans)}</td><td className="r num">{c.num(w.messages)}</td><td className="small">{w.lastActivity ? c.day(w.lastActivity) : "None yet"}</td></tr>)}</tbody>
       </table> : <Empty>{filtered ? "No workspaces match. Try fewer filters." : "No workspaces yet."}</Empty>}</div>
       <Pager page={page} pages={Math.ceil(total / 25)} total={total} search={s} />
     </>

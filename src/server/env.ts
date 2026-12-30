@@ -16,6 +16,9 @@ const schema = z.object({
   LOG_LEVEL: z.string().default("info"),
   SIGNUP_ENABLED: z.preprocess((v) => v !== "false", z.boolean()),
 
+  /** A fixed sign-in code for trying the app without WhatsApp. Only a copy on localhost uses it: see testLoginCode. */
+  LOGIN_TEST_CODE: z.preprocess((v) => (v === "" ? undefined : v), z.string().regex(/^\d{6}$/, "must be six digits").optional()),
+
   META_APP_ID: optional,
   META_APP_SECRET: optional,
   META_EMBEDDED_SIGNUP_CONFIG_ID: optional,
@@ -87,6 +90,13 @@ export const metaConfigured = () => {
   const e = env();
   return Boolean(e.META_APP_ID && e.META_APP_SECRET && e.META_EMBEDDED_SIGNUP_CONFIG_ID && e.META_WEBHOOK_VERIFY_TOKEN);
 };
+
+/**
+ * The fixed sign-in code, or null. With a fixed code anyone could open any
+ * account, so the setting is ignored unless the app's own address is localhost.
+ * A public site cannot work around that: every write must come from APP_URL.
+ */
+export const testLoginCode = (e: Pick<Env, "APP_URL" | "LOGIN_TEST_CODE"> = env()) => (["localhost", "127.0.0.1"].includes(new URL(e.APP_URL).hostname) ? (e.LOGIN_TEST_CODE ?? null) : null);
 
 /** Names only, so a setup screen can say exactly what is missing. */
 export const missingMeta = () => {

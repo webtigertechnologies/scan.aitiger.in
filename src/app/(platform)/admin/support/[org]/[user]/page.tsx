@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, AutoRefresh } from "@/components/client";
 import { ChatEnd } from "@/components/settings-forms";
 import { Card, Head } from "@/components/ui";
+import { loginName } from "@/lib/mobile";
 import { db } from "@/server/db";
 import { adminCtx } from "@/server/page";
 import { supportThread } from "@/server/services/support";
@@ -12,10 +13,10 @@ export default async function Page({ params }: PageProps<"/admin/support/[org]/[
   const { org, user } = await params;
   const rows = await supportThread(org, user);
   if (!rows.length) notFound();
-  const [o, u] = await Promise.all([db.organisation.findUnique({ where: { id: org }, select: { name: true } }), db.user.findUnique({ where: { id: user }, select: { name: true, email: true } })]);
+  const [o, u] = await Promise.all([db.organisation.findUnique({ where: { id: org }, select: { name: true } }), db.user.findUnique({ where: { id: user }, select: { name: true, email: true, phone: true } })]);
   return (
     <div className="stack-l narrow">
-      <div className="stack-s"><Link className="small back" href="/admin/support">Back to Support</Link><Head title={u?.name ?? "Someone"} sub={<><Link href={`/admin/workspaces/${org}`}>{o?.name}</Link>, {u?.email}</>} /></div>
+      <div className="stack-s"><Link className="small back" href="/admin/support">Back to Support</Link><Head title={u?.name ?? "Someone"} sub={<><Link href={`/admin/workspaces/${org}`}>{o?.name}</Link>, {u && loginName(u)}</>} /></div>
       <AutoRefresh every={10_000} />
       <Card>
         <div className="msgs chat">{rows.map((m) => <div key={m.id} className={`msg ${m.staffId ? "out" : ""}`}><div className="pre">{m.body}</div><div className="meta">{m.staffId ? "Support" : (u?.name ?? "They")}, {c.when(m.createdAt)}</div></div>)}<ChatEnd last={rows.at(-1)!.id} /></div>

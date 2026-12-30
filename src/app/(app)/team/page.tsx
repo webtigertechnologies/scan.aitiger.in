@@ -2,6 +2,7 @@ import { ActionButton } from "@/components/client";
 import { InviteForm, RoleSelect } from "@/components/admin";
 import { Badge, Card, Head, words } from "@/components/ui";
 import { db } from "@/server/db";
+import { loginName } from "@/lib/mobile";
 import { pageCtx } from "@/server/page";
 
 export const metadata = { title: "Team" };
@@ -10,7 +11,7 @@ export default async function Page() {
   const c = await pageCtx();
   const admin = c.can("ADMIN");
   const [members, invites] = await Promise.all([
-    db.membership.findMany({ where: { organisationId: c.orgId }, include: { user: { select: { name: true, email: true } } }, orderBy: [{ status: "asc" }, { createdAt: "asc" }] }),
+    db.membership.findMany({ where: { organisationId: c.orgId }, include: { user: { select: { name: true, email: true, phone: true, deletedAt: true } } }, orderBy: [{ status: "asc" }, { createdAt: "asc" }] }),
     admin ? db.invitation.findMany({ where: { organisationId: c.orgId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } }) : [],
   ]);
   const roles = ROLES.map((r) => r[0] as string).filter((r) => c.role === "OWNER" || (r !== "OWNER" && r !== "ADMIN"));
@@ -22,7 +23,7 @@ export default async function Page() {
         <tbody>{members.map((m) => {
           const me = m.userId === c.userId;
           const mayEdit = admin && !me && (c.role === "OWNER" || (m.role !== "OWNER" && m.role !== "ADMIN"));
-          return <tr key={m.id}><td className="strong">{m.user.name}{me && <span className="soft"> (you)</span>}</td><td>{m.user.email.endsWith("@invalid") ? "" : m.user.email}</td><td>{mayEdit && m.status === "ACTIVE" ? <RoleSelect id={m.id} role={m.role} roles={roles} /> : words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td><td>{mayEdit && (m.status === "ACTIVE" ? <ActionButton className="btn sm danger" to={`team/${m.id}`} method="PATCH" body={{ status: "DEACTIVATED" }} confirm="They are signed out of this workspace at once. Continue?">Turn off access</ActionButton> : <ActionButton to={`team/${m.id}`} method="PATCH" body={{ status: "ACTIVE" }}>Turn on access</ActionButton>)}</td></tr>;
+          return <tr key={m.id}><td className="strong">{m.user.name}{me && <span className="soft"> (you)</span>}</td><td>{m.user.deletedAt ? "" : loginName(m.user)}</td><td>{mayEdit && m.status === "ACTIVE" ? <RoleSelect id={m.id} role={m.role} roles={roles} /> : words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td><td>{mayEdit && (m.status === "ACTIVE" ? <ActionButton className="btn sm danger" to={`team/${m.id}`} method="PATCH" body={{ status: "DEACTIVATED" }} confirm="They are signed out of this workspace at once. Continue?">Turn off access</ActionButton> : <ActionButton to={`team/${m.id}`} method="PATCH" body={{ status: "ACTIVE" }}>Turn on access</ActionButton>)}</td></tr>;
         })}</tbody>
       </table></div>
       <div className="half">

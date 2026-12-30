@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/client";
 import { words } from "@/components/ui";
 import { currentSession } from "@/server/auth/session";
+import { loginName } from "@/lib/mobile";
 import { AppError } from "@/server/errors";
 import { search } from "@/server/page";
 import { findInvite } from "@/server/services/accounts";
@@ -22,8 +23,8 @@ export default async function Page({ searchParams }: PageProps<"/invite">) {
   return (
     <div className="stack-l">
       <h2 style={{ fontSize: "1.5rem" }}>Join {i.organisation.name}</h2>
-      <p>You are invited as {words(i.role).toLowerCase()}. You are signed in as {s.user.email}.</p>
-      {s.user.email === i.email ? <ActionForm to="auth/accept-invite" extra={{ token }} submit="Join workspace" next="/" /> : <p className="note warn">This invitation is for {i.email}. Sign out and sign in with that address.</p>}
+      <p>You are invited as {words(i.role).toLowerCase()}. You are signed in as {loginName(s.user)}.</p>
+      {s.user.email === i.email ? <ActionForm to="auth/accept-invite" extra={{ token }} submit="Join workspace" next="/" /> : <p className="note warn">This invitation is for {i.email}. Sign out, open the link again and create an account with that address, or sign in with it.</p>}
     </div>
   );
 }

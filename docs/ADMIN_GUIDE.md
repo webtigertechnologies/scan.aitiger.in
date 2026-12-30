@@ -78,12 +78,15 @@ Only list events you are allowed to publish, in your own words, with the source 
 
 With email set up, they use **Forgot your password?**. Without email there is no reset, so set up email before you invite many people.
 
+People who sign in with a mobile number have no password. If someone loses their number and has no email on the account, there is no way to give it back to them from inside the app.
+
 ## Super admin
 
 For the owner of the service, to manage every customer's workspace. Sign up in the app first, then make your account a server administrator on the server:
 
 ```bash
 docker compose exec web node dist/admin-grant.js person@example.com
+docker compose exec web node dist/admin-grant.js 9876543210
 docker compose exec web node dist/admin-grant.js person@example.com --revoke
 ```
 
@@ -94,6 +97,7 @@ Reload the app and choose **Super admin** in the menu, or open `/admin`. Nobody 
 | **Overview** | Totals, WhatsApp connection states, which services have settings, and waiting or failed background work |
 | **Workspaces** | Find a customer by workspace, person or email. See its people, use, plan and connection states. Change its plan, suspend it or reactivate it. |
 | **People** | Find an account, sign it out everywhere, or email it a password reset link (needs email set up) |
+| **Mobile sign-in** | Connect, test, turn on or remove the company's WhatsApp number that sends sign-in codes. Steps: [INTEGRATIONS.md](INTEGRATIONS.md). |
 | **Support** | Questions people sent from **Settings > Chat with support**. Your answer appears there and as an alert. The chat stays closed until the server has at least one administrator. |
 | **Plans** | Limits on people, card scans and WhatsApp messages. The default plan also applies to workspaces without a plan of their own. |
 | **Admin log** | Every change made here or with the command above. It stays after a workspace is deleted. |
