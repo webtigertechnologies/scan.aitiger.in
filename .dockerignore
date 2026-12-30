@@ -12,3 +12,4 @@ docs
 coverage
 *.tsbuildinfo
 *.md
+*.rdb
