@@ -4,7 +4,7 @@ import { Empty, Head, Pager, qs, type Search, words } from "@/components/ui";
 import { pageCtx, pageNo, search } from "@/server/page";
 import { nameMap, teamOptions } from "@/server/services/accounts";
 import { ask } from "@/server/services/ask";
-import { filterOptions, listContacts } from "@/server/services/contacts";
+import { filterOptions, listContacts, mobileIn, phonesIn } from "@/server/services/contacts";
 import { contactFilters, LEAD } from "@/server/services/schemas";
 
 export const metadata = { title: "Contacts" };
@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: PageProps<"/contacts">) {
   const answer = s.ask ? await ask(c.orgId, s.ask.slice(0, 300), p) : null;
   const f = answer ? answer.filters : contactFilters.parse(s);
   const [{ rows, total }, o, team, names] = [answer ?? (await listContacts(c.orgId, f, p)), await filterOptions(c.orgId), await teamOptions(c.orgId), await nameMap(c.orgId)];
-  const list: Row[] = rows.map((r) => ({ id: r.id, name: r.name, company: r.company, title: r.title, phone: r.methods.find((m) => m.kind === "PHONE")?.value ?? null, email: r.methods.find((m) => m.kind === "EMAIL")?.value ?? null, city: r.addresses[0]?.city ?? null, event: r.event, status: r.leadStatus, owner: r.ownerId ? (names.get(r.ownerId) ?? null) : null, tags: r.tags.map((t) => t.tag.name), added: c.day(r.createdAt) }));
+  const list: Row[] = rows.map((r) => ({ id: r.id, name: r.name, company: r.company, title: r.title, mobile: mobileIn(r.methods)?.value ?? null, phone: phonesIn(r.methods).map((m) => m.value).join(", ") || null, email: r.methods.find((m) => m.kind === "EMAIL")?.value ?? null, city: r.addresses[0]?.city ?? null, event: r.event, status: r.leadStatus, owner: r.ownerId ? (names.get(r.ownerId) ?? null) : null, tags: r.tags.map((t) => t.tag.name), added: c.day(r.createdAt) }));
   const pick = (name: keyof typeof f, label: string, items: string[]) => <label className="f">{label}<select name={name} defaultValue={f[name] ?? ""}><option value="">Any</option>{items.map((i) => <option key={i}>{i}</option>)}</select></label>;
   const filtered = Object.keys(f).some((k) => k !== "sort" && k !== "archived") || Boolean(s.ask);
   return (

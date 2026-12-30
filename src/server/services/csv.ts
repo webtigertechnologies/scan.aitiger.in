@@ -4,7 +4,7 @@ import { audit } from "../audit";
 import type { Ctx } from "../auth/session";
 import { db } from "../db";
 import { AppError, badRequest } from "../errors";
-import { contactInclude, contactWhere, createContact, fillContact, findDuplicates, type FullContact } from "./contacts";
+import { contactInclude, contactWhere, createContact, fillContact, findDuplicates, type FullContact, mobileIn, phonesIn } from "./contacts";
 import { type ContactFilters, contactInput, LEAD } from "./schemas";
 
 /** Stops a spreadsheet from running a cell as a formula. Plain phone numbers are left alone. */
@@ -14,7 +14,8 @@ const COLUMNS: [string, (c: FullContact) => string | null | undefined][] = [
   ["Name", (c) => c.name],
   ["Company", (c) => c.company],
   ["Job title", (c) => c.title],
-  ["Phones", (c) => c.methods.filter((m) => m.kind === "PHONE").map((m) => m.normalized).join("; ")],
+  ["Mobile number", (c) => mobileIn(c.methods)?.normalized],
+  ["Phone numbers", (c) => phonesIn(c.methods).map((m) => m.normalized).join("; ")],
   ["Emails", (c) => c.methods.filter((m) => m.kind === "EMAIL").map((m) => m.normalized).join("; ")],
   ["Website", (c) => c.website],
   ["Address", (c) => c.addresses[0]?.line],
@@ -36,10 +37,10 @@ export async function exportCsv(ctx: Ctx, f: ContactFilters, ids?: string[]) {
   return "\uFEFF" + stringify([COLUMNS.map((c) => c[0]), ...rows.map((r) => COLUMNS.map(([, get]) => safeCell(get(r) ?? "")))]);
 }
 
-export const IMPORT_FIELDS = { name: "Name", company: "Company", title: "Job title", phones: "Phone", emails: "Email", website: "Website", address: "Address", city: "City", region: "State", country: "Country", industry: "Industry", event: "Event", leadStatus: "Lead status", tags: "Tags", note: "Note" } as const;
+export const IMPORT_FIELDS = { name: "Name", company: "Company", title: "Job title", mobile: "Mobile number", phones: "Phone number", emails: "Email", website: "Website", address: "Address", city: "City", region: "State", country: "Country", industry: "Industry", event: "Event", leadStatus: "Lead status", tags: "Tags", note: "Note" } as const;
 export type ImportField = keyof typeof IMPORT_FIELDS;
 const GUESS: [ImportField, RegExp][] = [
-  ["company", /company|organi[sz]ation|firm|business/i], ["title", /title|designation|role|position/i], ["phones", /phone|mobile|tel|whatsapp|contact no/i], ["emails", /e-?mail/i], ["website", /web|url|site/i],
+  ["company", /company|organi[sz]ation|firm|business/i], ["title", /title|designation|role|position/i], ["mobile", /mobile|mob\b|cell|whatsapp/i], ["phones", /phone|mobile|tel|landline|whatsapp|contact n/i], ["emails", /e-?mail/i], ["website", /web|url|site/i],
   ["city", /city|town/i], ["region", /state|region|province/i], ["country", /country/i], ["address", /address|street/i], ["industry", /industry|sector|category/i], ["event", /event|met at/i], ["leadStatus", /status|stage/i], ["tags", /tag|label/i], ["note", /note|remark|comment/i], ["name", /name/i],
 ];
 
@@ -70,7 +71,9 @@ function toInput(row: string[], m: Mapping) {
   const get = (f: ImportField) => (m[f] === undefined ? undefined : row[m[f]!]?.replace(/^'(?=[=+\-@])/, "") || undefined);
   const status = get("leadStatus")?.toUpperCase();
   const raw = Object.fromEntries((Object.keys(IMPORT_FIELDS) as ImportField[]).map((f) => [f, get(f)]));
-  return contactInput.safeParse({ ...raw, leadStatus: LEAD.find((s) => s === status), website: get("website") ?? null });
+  // A cell can hold several numbers, or one that is not a mobile number, so all of them are sorted together.
+  const phones = [get("mobile"), get("phones")].filter(Boolean).join(";");
+  return contactInput.safeParse({ ...raw, mobile: undefined, phones, leadStatus: LEAD.find((s) => s === status), website: get("website") ?? null });
 }
 
 export async function previewImport(ctx: Ctx, csv: string, mapping?: Mapping) {

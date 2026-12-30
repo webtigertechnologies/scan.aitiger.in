@@ -36,7 +36,7 @@ for (const [i, [name, company, title, phone, city, leadStatus, event, tags, note
   const c = await db.contact.create({
     data: {
       ...o, name, company, title, leadStatus, event, ownerId, createdById: ownerId, createdAt: at, website: `https://${email.split("@")[1]}`,
-      methods: { create: buildMethods([phone], [email], "IN").map((m) => ({ ...m, organisationId: org.id })) },
+      methods: { create: buildMethods({ phones: [phone], emails: [email] }, "IN").map((m) => ({ ...m, organisationId: org.id })) },
       addresses: { create: { ...o, city } },
       notes: { create: { ...o, body: note, authorId: ownerId, createdAt: at } },
       activity: { create: { ...o, actorId: ownerId, type: "contact", summary: "Contact added", createdAt: at } },

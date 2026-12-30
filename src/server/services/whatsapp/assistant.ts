@@ -1,6 +1,6 @@
 import type { CardScan, InboundMessage, WhatsAppConversation } from "@/generated/prisma/client";
 import { type Extraction, finish, LOW_CONFIDENCE } from "@/lib/card-parse";
-import { normalizeEmail, normalizeTag, normalizeWebsite } from "@/lib/normalize";
+import { mobileOf, normalizeEmail, normalizeTag, normalizeWebsite, splitNumbers } from "@/lib/normalize";
 import { eventNow } from "@/lib/prefs";
 import { formatWhen, parseReminder } from "@/lib/when";
 import { transcribe, transcriptionConfigured } from "../../adapters/ai";
@@ -11,7 +11,7 @@ import { AppError } from "../../errors";
 import { hasRole } from "@/server/auth/roles";
 import { redis } from "../../redis";
 import { teamOptions } from "../accounts";
-import { addNote, addTags, contactInclude, type findDuplicates, listContacts, updateContact } from "../contacts";
+import { addNote, addTags, contactInclude, type findDuplicates, listContacts, phonesIn, updateContact } from "../contacts";
 import { getFile, readFileData } from "../files";
 import { prefsOf } from "../prefs";
 import { addBack, createScan, discardScan, draftFrom, readNow, sameCard, saveScan } from "../scans";
@@ -210,7 +210,8 @@ const reviewButtons = (id: string, canSave: boolean, hasBack: boolean) => [...(c
 const HOW_TO_FIX = "To correct something, reply like this: name: Priya Sharma";
 function details(e: Extraction, note?: string | null) {
   const f = e.fields;
-  const rows = [["Name", f.name?.value], ["Company", f.company?.value], ["Designation", f.title?.value], ["Mobile", e.phones.map((x) => x.value).join(", ")], ["Email", e.emails.map((x) => x.value).join(", ")], ["Website", f.website?.value], ["Address", f.address?.value], ["City", f.city?.value], ["State", f.region?.value], ["Note", note]].filter(([, v]) => v);
+  const { mobile, phones } = splitNumbers(e.phones.map((x) => x.value));
+  const rows = [["Name", f.name?.value], ["Company", f.company?.value], ["Designation", f.title?.value], ["Mobile", mobile], ["Phone", phones.join(", ")], ["Email", e.emails.map((x) => x.value).join(", ")], ["Website", f.website?.value], ["Address", f.address?.value], ["City", f.city?.value], ["State", f.region?.value], ["Note", note]].filter(([, v]) => v);
   return rows.map(([k, v]) => `*${k}:* ${v}`).join("\n").slice(0, 700);
 }
 const warnings = (e: Extraction) => (e.issues.length ? `\n\n⚠️ Please check:\n${e.issues.map((i) => `• ${i}`).join("\n")}`.slice(0, 250) : "");
@@ -292,6 +293,7 @@ async function trySave(p: Person, scan: CardScan, choice: Parameters<typeof save
 /** Leaves out values that would block a save, since the person already saw them flagged. */
 const clean = (d: ReturnType<typeof draftFrom>) => ({ ...d, website: d.website && normalizeWebsite(d.website), phones: d.phones.filter((x) => x.replace(/\D/g, "").length >= 5).slice(0, 10), emails: d.emails.filter(normalizeEmail).slice(0, 10), leadStatus: "NEW" });
 
+const NOT_MOBILE = "That is not an Indian mobile number. Send 10 digits, for example mobile: 9876543210. For a landline, write phone: and the number.";
 const FIELD = /^\s*(name|company|title|designation|phone|mobile|email|website|address|city|state|country)\s*[:=]\s*(.+)$/i;
 
 async function correct(t: Turn, lines: RegExpExecArray[]) {
@@ -303,7 +305,15 @@ async function correct(t: Turn, lines: RegExpExecArray[]) {
     const value = rawValue!.trim();
     const f = { value, confidence: 1, side: "front" as const };
     const k = rawKey!.toLowerCase();
-    if (k === "phone" || k === "mobile") e.phones = [f];
+    if (k === "mobile" && !mobileOf(value)) {
+      await t.say(NOT_MOBILE);
+      return true;
+    }
+    if (k === "mobile" || k === "phone") {
+      const now = splitNumbers(e.phones.map((x) => x.value)).mobile;
+      const isNow = (x: { value: string }) => mobileOf(x.value) === now;
+      e.phones = k === "mobile" ? [f, ...e.phones.filter((x) => !(now && isNow(x)))] : [...e.phones.filter((x) => now && isNow(x)).slice(0, 1), f];
+    }
     else if (k === "email") e.emails = [f];
     else e.fields[({ designation: "title", state: "region" }[k] ?? k) as keyof Extraction["fields"]] = f;
   }
@@ -318,13 +328,18 @@ async function correctSaved(t: Turn, lines: RegExpExecArray[]) {
   const { p } = t;
   const c = await currentContact(t);
   if (!c) return false;
-  const list = (kind: "PHONE" | "EMAIL", v: string) => [v, ...c.methods.filter((m) => m.kind === kind).slice(1).map((m) => m.value)];
   const patch: Record<string, unknown> = {};
   for (const [, rawKey, rawValue] of lines) {
     const k = rawKey!.toLowerCase();
     const v = rawValue!.trim();
-    if (k === "phone" || k === "mobile") patch.phones = list("PHONE", v);
-    else if (k === "email") patch.emails = list("EMAIL", v);
+    if (k === "mobile" && !mobileOf(v)) {
+      await t.say(NOT_MOBILE);
+      return true;
+    }
+    if (k === "mobile") patch.mobile = v;
+    // With several numbers it is not clear which one is meant, so none is lost.
+    else if (k === "phone") patch.phones = phonesIn(c.methods).length > 1 ? [...phonesIn(c.methods).map((m) => m.value), v] : [v];
+    else if (k === "email") patch.emails = [v, ...c.methods.filter((m) => m.kind === "EMAIL").slice(1).map((m) => m.value)];
     else patch[{ designation: "title", state: "region" }[k] ?? k] = v;
   }
   const ok = contactPatch.safeParse(patch);

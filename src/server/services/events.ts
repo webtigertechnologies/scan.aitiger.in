@@ -1,3 +1,4 @@
+import { mobileIn } from "./contacts";
 import { db } from "../db";
 import { enqueue } from "../queues";
 
@@ -15,6 +16,7 @@ export async function contactChanged(orgId: string, contactId: string, event: "c
     company: c.company,
     title: c.title,
     website: c.website,
+    mobile: mobileIn(c.methods)?.normalized ?? null,
     phones: c.methods.filter((m) => m.kind === "PHONE").map((m) => m.normalized),
     emails: c.methods.filter((m) => m.kind === "EMAIL").map((m) => m.normalized),
     city: c.addresses[0]?.city ?? null,

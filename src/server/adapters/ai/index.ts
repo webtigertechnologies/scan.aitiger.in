@@ -9,7 +9,7 @@ import { log } from "../../logger";
 import { azureVision, localOcr, ocr, prepareImage, VisionError } from "./ocr";
 
 type CardImages = { front: Buffer; back?: Buffer | null };
-export type CardResult = { extraction: Extraction; rawText: string; provider: string };
+export type CardResult = { extraction: Extraction; rawText: string; provider: string; /** Why Azure Vision could not read it. */ problem?: string };
 
 export const aiConfigured = () => env().AI_PROVIDER === "anthropic" && Boolean(env().AI_API_KEY);
 
@@ -95,8 +95,9 @@ export async function extractCard(img: CardImages, outside = true, lastAttempt =
   } catch (e) {
     if (!(e instanceof VisionError) || (e.transient && !lastAttempt)) throw e;
     log.warn({ err: e }, "Azure Vision failed, reading the card on this server");
-    await noteApp("vision", e.refused ? `Azure refused the key: ${e.message}` : e.message);
-    return patternCard(img, localOcr);
+    const problem = e.refused ? `Azure refused the key: ${e.message}` : e.message;
+    await noteApp("vision", problem);
+    return { ...(await patternCard(img, localOcr)), problem };
   }
 }
 

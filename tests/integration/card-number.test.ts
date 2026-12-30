@@ -64,17 +64,18 @@ describe("the company's WhatsApp number for cards", () => {
 
   it("saves each customer's cards in that customer's account only, every detail in its own field", async () => {
     await Promise.all([
-      deliver(inbound(W, wa(sohan), await photoOf(["Priya Sharma", "Sales Manager", "Lotus Textiles Pvt Ltd", "+91 98200 11111", "priya@lotustextiles.com", "14 MG Road", "Delhi 110001"]))),
+      deliver(inbound(W, wa(sohan), await photoOf(["Priya Sharma", "Sales Manager", "Lotus Textiles Pvt Ltd", "022 2345 6789", "98200 11111", "priya@lotustextiles.com", "14 MG Road", "Delhi 110001"]))),
       deliver(inbound(W, wa(mukesh), await photoOf(["Daniel Okafor", "Founder", "Okafor Packaging Ltd", "+91 98200 22222", "daniel@okafor.com"]))),
     ]);
     const reply = await answer(wa(sohan), "Saved to your account");
-    for (const t of ["*Name:* Priya Sharma", "*Designation:* Sales Manager", "*Email:* priya@lotustextiles.com"]) expect(reply).toContain(t);
+    for (const t of ["*Name:* Priya Sharma", "*Designation:* Sales Manager", "*Mobile:* +919820011111", "*Phone:* 022 2345 6789", "*Email:* priya@lotustextiles.com"]) expect(reply).toContain(t);
     await answer(wa(mukesh), "Daniel Okafor");
     const [a, b] = [await contacts(sohan), await contacts(mukesh)];
     expect([a.map((c) => c.name), b.map((c) => c.name)]).toEqual([["Priya Sharma"], ["Daniel Okafor"]]);
     const c = await sohan.ok("GET", `contacts/${a[0]!.id}`);
     expect(c).toMatchObject({ name: "Priya Sharma", title: "Sales Manager", company: "Lotus Textiles Pvt Ltd", source: "whatsapp" });
-    expect(c.methods.map((m: { kind: string; normalized: string }) => [m.kind, m.normalized])).toEqual(expect.arrayContaining([["PHONE", "+919820011111"], ["EMAIL", "priya@lotustextiles.com"]]));
+    expect(c.methods.filter((m: { kind: string }) => m.kind === "PHONE").map((m: { value: string; isPrimary: boolean }) => [m.value, m.isPrimary])).toEqual([["+919820011111", true], ["022 2345 6789", false]]);
+    expect(c.methods.find((m: { kind: string }) => m.kind === "EMAIL").normalized).toBe("priya@lotustextiles.com");
     expect(c.addresses[0]).toMatchObject({ line: expect.stringContaining("14 MG Road"), city: "Delhi" });
     const page = (await sohan.page(`/contacts/${a[0]!.id}`)).html;
     expect(page).toContain("Visiting card, front");
@@ -104,6 +105,12 @@ describe("the company's WhatsApp number for cards", () => {
     await say(wa(sohan), "designation: Regional Head");
     await answer(wa(sohan), "Corrected designation");
     expect((await sohan.ok("GET", `contacts/${(await contacts(sohan))[0]!.id}`)).title).toBe("Regional Head");
+    await say(wa(sohan), "mobile: 022 2345 6789");
+    await answer(wa(sohan), "not an Indian mobile number");
+    await say(wa(sohan), "mobile: 98200 99999");
+    await answer(wa(sohan), "Corrected mobile");
+    await say(wa(sohan), "mobile: 98200 11111");
+    await until("the number", async () => (await sohan.ok("GET", "contacts")).data[0].methods.some((m: { value: string; isPrimary: boolean }) => m.isPrimary && m.value === "+919820011111"));
   });
 
   it("asks before saving someone twice, or when the person wants to check every card", async () => {

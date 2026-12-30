@@ -91,8 +91,8 @@ export const inbound = (waba: string, from: string, msg: object, name = "Custome
   change(waba, "messages", { messaging_product: "whatsapp", metadata: { phone_number_id: phoneOf(waba) }, contacts: [{ wa_id: from, profile: { name } }], messages: [{ from, id: `wamid.in${Date.now()}${++seq}`, timestamp: String(Math.floor(Date.now() / 1000)), ...msg }] });
 export const text = (body: string) => ({ type: "text", text: { body } });
 
-export const cardImage = (lines: string[]) =>
-  sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="600"><rect width="1050" height="600" fill="#fff"/>${lines.map((l, i) => `<text x="70" y="${110 + i * 82}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${i === 0 ? 54 : 36}" ${i === 0 ? 'font-weight="bold"' : ""} fill="#111">${l.replace(/&/g, "&amp;")}</text>`).join("")}</svg>`)).png().toBuffer();
+export const cardImage = (lines: string[], height = Math.max(600, 110 + lines.length * 82)) =>
+  sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="${height}"><rect width="1050" height="${height}" fill="#fff"/>${lines.map((l, i) => `<text x="70" y="${110 + i * 82}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${i === 0 ? 54 : 36}" ${i === 0 ? 'font-weight="bold"' : ""} fill="#111">${l.replace(/&/g, "&amp;")}</text>`).join("")}</svg>`)).png().toBuffer();
 export const cardForm = async (lines: string[], extra: Record<string, string> = {}) => {
   const f = new FormData();
   f.set("front", new File([new Uint8Array(await cardImage(lines))], "card.png", { type: "image/png" }));

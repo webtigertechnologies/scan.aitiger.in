@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sniff } from "@/lib/filetype";
 import { combine, type Line, parseCard } from "@/lib/card-parse";
-import { normalizeEmail, normalizePhone, normalizeTag, normalizeWebsite } from "@/lib/normalize";
+import { brokenMobile, mobileOf, normalizeEmail, normalizePhone, normalizeTag, normalizeWebsite, splitNumbers } from "@/lib/normalize";
 import { vcard } from "@/lib/vcard";
 
 const lines = (side: Line["side"], ...t: [string, number?, number?][]): Line[] => t.map(([text, height = 30, confidence = 0.95]) => ({ text, height, confidence, side }));
@@ -73,4 +73,19 @@ it("trusts file contents, not names", () => {
   expect(sniff(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]))?.mime).toBe("image/png");
   expect(sniff(Buffer.from("<html><script>alert(1)</script>"))).toBeNull();
   expect(sniff(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull();
+});
+
+it("keeps one Indian mobile number apart from all other numbers", () => {
+  for (const v of ["9820011111", "98200 11111", "+91 98200-11111", "+919820011111", "09820011111", "0091 98200 11111", "91 9820011111"]) expect(mobileOf(v), v).toBe("+919820011111");
+  for (const v of ["080 2222 1111", "022 2345 6789", "+91 80 4123 4567", "+44 20 7946 0101", "1800 123 4567", "98200 1111", "982001111122", ""]) expect(mobileOf(v), v).toBeNull();
+  expect(splitNumbers(["022 2345 6789", "98200 11111", "98200 22222"])).toEqual({ mobile: "+919820011111", phones: ["022 2345 6789", "98200 22222"] });
+  expect(splitNumbers(["+1 202 555 0120"])).toEqual({ mobile: null, phones: ["+1 202 555 0120"] });
+  expect(["98200 1111", "+91 98200 111", "+91 98200 111112"].every(brokenMobile)).toBe(true);
+  expect(["98200 11111", "2345 6789", "022 2345 6789"].some(brokenMobile)).toBe(false);
+});
+it("asks to check a mobile number with a missing digit", () => {
+  const line = (text: string) => ({ text, confidence: 0.98, side: "front" as const });
+  const e = parseCard(["Priya Sharma", "+91 98200 1111", "priya@example.com"].map(line));
+  expect(e.phones[0]!.confidence).toBeLessThan(0.75);
+  expect(e.issues).toEqual(["No Indian mobile number was found.", 'Check this one: "+91 98200 1111".']);
 });

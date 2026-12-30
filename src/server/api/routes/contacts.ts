@@ -6,7 +6,7 @@ import { hasRole } from "@/server/auth/roles";
 import { db } from "../../db";
 import { AppError, badRequest, forbidden, notFound } from "../../errors";
 import { ask } from "../../services/ask";
-import { addNote, addTags, bulk, createContact, eraseContact, findDuplicates, getContact, listContacts, mergeContacts, recordConsent, setArchived, updateContact } from "../../services/contacts";
+import { addNote, addTags, bulk, createContact, eraseContact, findDuplicates, getContact, listContacts, mergeContacts, recordConsent, setArchived, updateContact, mobileIn, phonesIn } from "../../services/contacts";
 import { exportCsv, IMPORT_FIELDS, previewImport, runImport } from "../../services/csv";
 import { sendContactEmail } from "../../services/email";
 import { getFile, readFileData, readUpload, removeFiles, saveFile } from "../../services/files";
@@ -83,7 +83,7 @@ api.get("contacts/:id/vcard", {}, async ({ ctx, params }) => {
   const c = await getContact(ctx.orgId, params.id!);
   const of = (k: string) => c.methods.filter((m) => m.kind === k).map((m) => m.normalized);
   const name = nameFor((await prefsOf(ctx.orgId, ctx.userId)).nameFormat, c);
-  return download(vcard({ ...c, name, phones: of("PHONE"), emails: of("EMAIL"), address: c.addresses[0] }), "text/vcard; charset=utf-8", `${c.name}.vcf`);
+  return download(vcard({ ...c, name, mobile: mobileIn(c.methods)?.normalized ?? null, phones: phonesIn(c.methods).map((m) => m.normalized), emails: of("EMAIL"), address: c.addresses[0] }), "text/vcard; charset=utf-8", `${c.name}.vcf`);
 });
 
 api.post("contacts/:id/attachments", { rawBody: true }, async ({ ctx, params, req }) => {

@@ -13,6 +13,27 @@ export function normalizePhone(raw: string, country: string): { value: string; v
   return { value: digits, valid: false };
 }
 
+/**
+ * An Indian mobile number as +91 and ten digits, without spaces, or null. A
+ * landline is not one, although "080 2222 1111" also has ten digits.
+ */
+export function mobileOf(raw: string, country = "IN"): string | null {
+  const n = normalizePhone(raw, country);
+  if (!n?.valid || !/^\+91[6-9]\d{9}$/.test(n.value)) return null;
+  return parsePhoneNumberFromString(n.value)?.getType() === "FIXED_LINE" ? null : n.value;
+}
+/** Sorts numbers into the one mobile number and all others. The first mobile number wins. */
+export function splitNumbers(all: string[], country = "IN"): { mobile: string | null; phones: string[] } {
+  const at = all.findIndex((v) => mobileOf(v, country));
+  return { mobile: at < 0 ? null : mobileOf(all[at]!, country), phones: all.filter((_, i) => i !== at) };
+}
+/** Digits that were meant as a mobile number, but one is missing or too many. */
+export function brokenMobile(raw: string) {
+  if (normalizePhone(raw, "IN")?.valid) return false;
+  const d = raw.replace(/\D/g, "");
+  return /^\s*\+?91[\s-]*[6-9]/.test(raw) || (/^0?[6-9]/.test(d) && [9, 11].includes(d.replace(/^0/, "").length));
+}
+
 export function normalizeEmail(raw: string): string | null {
   const e = raw.trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(e) ? e : null;

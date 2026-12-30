@@ -1,4 +1,4 @@
-import { fold } from "./normalize";
+import { brokenMobile, fold, mobileOf } from "./normalize";
 
 export type Side = "front" | "back";
 export type Line = { text: string; confidence: number; side: Side; height?: number };
@@ -131,12 +131,11 @@ export function parseCard(lines: Line[]): Extraction {
   if (scored[0]) set("name", scored[0].l.text, scored[0].l, scored[0].hit ? 1 : scored[0].above ? 0.95 : scored.length === 1 ? 0.88 : 0.7);
   if (scored.length > 1 && !scored[0]!.hit && !scored[0]!.above) out.issues.push(`More than one line could be the name: ${scored.slice(0, 3).map((s) => s.l.text).join(", ")}.`);
   // A mobile number is what people call and write to, so it goes before a landline.
-  out.phones = [...out.phones.filter((p) => isMobile(p.value)), ...out.phones.filter((p) => !isMobile(p.value))];
+  out.phones = [...out.phones.filter((p) => mobileOf(p.value)), ...out.phones.filter((p) => !mobileOf(p.value))];
   return finish(out);
 }
 
 const PERSON = /^(?:(?:mr|mrs|ms|dr|er|shri|smt|ca|adv|prof)\.?\s*)?[\p{Lu}][\p{L}.'-]*(?:\s+[\p{Lu}][\p{L}.'-]*){1,3}$/u;
-const isMobile = (v: string) => /^(?:\+?91|0)?[6-9]\d{9}$/.test(v.replace(/[^\d+]/g, ""));
 /** Two mobile numbers printed side by side read as one long one. */
 const apart = (m: string) => (m.replace(/\D/g, "").length > 14 ? (m.match(/(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/g) ?? []) : [m]);
 const round = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 100) / 100;
@@ -146,6 +145,9 @@ export function finish(e: Extraction): Extraction {
   const label: Record<string, string> = { name: "Name", company: "Company", title: "Job title", website: "Website", address: "Address", city: "City", region: "State", country: "Country" };
   if (!e.fields.name) e.issues.push("No name was found on the card.");
   if (!e.phones.length && !e.emails.length) e.issues.push("No phone number or email was found.");
+  else if (!e.phones.some((p) => mobileOf(p.value))) e.issues.push("No Indian mobile number was found.");
+  // A misread digit must not be saved unseen, because people write to this number.
+  e.phones = e.phones.map((p) => (brokenMobile(p.value) ? { ...p, confidence: Math.min(p.confidence, 0.5) } : p));
   for (const [k, f] of Object.entries(e.fields)) if (f && f.confidence < LOW_CONFIDENCE) e.issues.push(`${label[k]} is uncertain: "${f.value}".`);
   for (const f of [...e.phones, ...e.emails]) if (f.confidence < LOW_CONFIDENCE) e.issues.push(`Check this one: "${f.value}".`);
   return e;

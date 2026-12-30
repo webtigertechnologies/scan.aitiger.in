@@ -7,7 +7,7 @@ import { db, Prisma } from "../../db";
 import { AppError, badRequest, conflict, notFound, PermanentError } from "../../errors";
 import { enqueue } from "../../queues";
 import { withinLimit } from "../../redis";
-import { contactVars, getContact } from "../contacts";
+import { contactVars, getContact, mobileIn } from "../contacts";
 import { getFile, readFileData } from "../files";
 import { meter } from "../usage";
 import { cardNumber } from "../../apps";
@@ -50,10 +50,12 @@ export async function defaultAsset(orgId: string, assetId?: string) {
 export async function conversationFor(orgId: string, contactId: string, assetId?: string) {
   const contact = await getContact(orgId, contactId);
   const asset = await defaultAsset(orgId, assetId);
-  const known = await db.whatsAppConversation.findFirst({ where: { contactId, assetId: asset.id }, orderBy: { lastMessageAt: "desc" } });
+  // A thread that nobody ever answered may belong to a number that was corrected since, so the mobile number wins over it.
+  const mobile = mobileIn(contact.methods);
+  const known = await db.whatsAppConversation.findFirst({ where: { contactId, assetId: asset.id, ...(mobile ? { OR: [{ lastInboundAt: { not: null } }, { waId: mobile.normalized.slice(1) }] } : {}) }, orderBy: { lastMessageAt: "desc" } });
   if (known) return known;
   const phone = contact.methods.find((m) => m.kind === "PHONE" && m.normalized.startsWith("+"));
-  if (!phone) throw badRequest("This contact has no valid phone number. Add one with its country code.");
+  if (!phone) throw badRequest("This contact has no mobile number. Add one first.");
   const waId = phone.normalized.slice(1);
   const existing = await db.whatsAppConversation.findUnique({ where: { assetId_waId: { assetId: asset.id, waId } } });
   if (existing) return existing.contactId ? existing : db.whatsAppConversation.update({ where: { id: existing.id }, data: { contactId } });

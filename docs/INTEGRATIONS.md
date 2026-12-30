@@ -141,6 +141,7 @@ How a photo finds its account:
 
 - A phone that somebody linked under **Settings > Cards from WhatsApp** comes first, then the mobile number a person signs in with. Administrators sign in by email, so they link a phone.
 - The card goes to the workspace the person chose there, or else to the first one they may add contacts to.
+- The first Indian mobile number on the card becomes the contact's mobile number. Other numbers go under Phone numbers. In the chat, `mobile: 9876543210` and `phone: 022 2345 6789` correct them.
 - From any other number nothing is stored. The sender is told how to sign up, at most twice an hour.
 - A card with a clear name and a clear number or email, for somebody not yet known, is saved at once. Every other card waits under **Card scans**. People can turn this off for themselves.
 - A reply such as `designation: Sales Head` corrects the last card.
