@@ -37,13 +37,13 @@ export function WebhookForm({ events }: { events: readonly string[] }) {
     </ActionForm>
   );
 }
-export function DisconnectWhatsApp({ id }: { id: string }) {
+export function DisconnectWhatsApp({ id, manual }: { id: string; manual?: boolean }) {
   const router = useRouter();
   const [warnings, setWarnings] = useState<string[] | null>(null);
   if (warnings) return <div className="stack"><p className="note good">Disconnected. The stored access has been erased.</p>{warnings.length > 0 && <div className="note warn"><p>Please also remove this app in Meta Business settings, because Meta did not confirm every step:</p><ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}<div><button type="button" className="btn" onClick={() => router.refresh()}>Done</button></div></div>;
   return (
     <ActionForm to={`whatsapp/connections/${id}/disconnect`} submit="Disconnect" danger onDone={(r) => setWarnings((r.warnings as string[]) ?? [])}>
-      <p>Sending and receiving stop at once, waiting messages are cancelled, and the stored access is erased. Your account at Meta is not changed.</p>
+      <p>Sending and receiving stop at once, waiting messages are cancelled, and the stored access is erased. Your account at Meta is not changed.{manual && " Your own Meta app keeps its webhook address until you remove it there."}</p>
       <label className="check"><input type="checkbox" name="deleteHistory" />Also delete the conversations and templates stored here. This cannot be undone.</label>
     </ActionForm>
   );

@@ -1,4 +1,4 @@
-import type { WhatsAppConversation } from "@/generated/prisma/client";
+import type { WhatsAppConnection, WhatsAppConversation } from "@/generated/prisma/client";
 import { graph, MetaError } from "../../adapters/meta/graph";
 import { activity } from "../../audit";
 import { hashToken, sha256 } from "../../crypto";
@@ -8,7 +8,8 @@ import { log } from "../../logger";
 import { enqueue } from "../../queues";
 import { redis, withinLimit } from "../../redis";
 import { saveFile } from "../files";
-import { cardNumber } from "../../apps";
+import { cardNumber, webhookSecrets } from "../../apps";
+import { ownApp } from "./connection";
 import { applyStatus, lineOf, sendText } from "./outbound";
 import { routeSender, sharedThread } from "./shared";
 
@@ -39,6 +40,8 @@ type Value = {
   metadata?: { phone_number_id?: string; display_phone_number?: string };
   contacts?: WaContact[];
   messages?: WaMessage[];
+  /** Written on the phone, in the WhatsApp Business app, with a number that runs in both. */
+  message_echoes?: (WaMessage & { to?: string })[];
   statuses?: Parameters<typeof applyStatus>[1][];
   event?: string;
   waba_info?: { waba_id?: string };
@@ -56,12 +59,16 @@ type Value = {
 };
 type Body = { object?: string; entry?: { id: string; changes?: { field: string; value: Value }[] }[] };
 
+/** The customer's app that signed an event. Null is the company's own app. */
+export type Signer = { orgId: string; appId: string } | null;
+
 /** Stores the event and returns fast. The same bytes delivered twice create one row. */
-export async function receiveWebhook(raw: Buffer) {
+export async function receiveWebhook(raw: Buffer, by: Signer = null) {
   const payload = JSON.parse(raw.toString("utf8")) as Body;
   if (payload.object !== "whatsapp_business_account") return;
-  const bodyHash = sha256(raw);
-  const made = await db.webhookEvent.createMany({ data: [{ bodyHash, payload: payload as Prisma.InputJsonValue }], skipDuplicates: true });
+  // Per signer, so nobody can use up another customer's event by sending the same bytes first.
+  const bodyHash = by ? sha256(`${by.orgId}:${by.appId}:${sha256(raw)}`) : sha256(raw);
+  const made = await db.webhookEvent.createMany({ data: [{ bodyHash, organisationId: by?.orgId, appId: by?.appId, payload: payload as Prisma.InputJsonValue }], skipDuplicates: true });
   if (!made.count) return;
   const row = await db.webhookEvent.findUniqueOrThrow({ where: { bodyHash }, select: { id: true } });
   await enqueue("webhook-in", "process", { id: row.id });
@@ -71,9 +78,10 @@ export async function receiveWebhook(raw: Buffer) {
 export async function processWebhook(id: string) {
   const ev = await db.webhookEvent.findUnique({ where: { id } });
   if (!ev || ev.status === "DONE") return;
+  const by = ev.organisationId && ev.appId ? { orgId: ev.organisationId, appId: ev.appId } : null;
   try {
     for (const entry of (ev.payload as Body).entry ?? []) {
-      for (const change of entry.changes ?? []) await applyChange(entry.id, change.field, change.value);
+      for (const change of entry.changes ?? []) await applyChange(entry.id, change.field, change.value, by);
     }
     await db.webhookEvent.update({ where: { id }, data: { status: "DONE", processedAt: new Date(), error: null, attempts: { increment: 1 } } });
   } catch (e) {
@@ -82,23 +90,35 @@ export async function processWebhook(id: string) {
   }
 }
 
-async function applyChange(entryId: string, field: string, v: Value) {
-  if (field === "messages") {
-    const shared = v.metadata?.phone_number_id ? await cardNumber() : null;
+/**
+ * A customer knows the secret of their own app and can sign anything with it. So
+ * such an event counts only for connections of that app in that workspace, and
+ * an event of the company's app only for connections made through it.
+ */
+async function mayChange(c: WhatsAppConnection, by: Signer) {
+  if (by) return c.organisationId === by.orgId && c.appId === by.appId;
+  const own = ownApp(c);
+  return !own || (await webhookSecrets()).includes(own.secret);
+}
+
+async function applyChange(entryId: string, field: string, v: Value, by: Signer) {
+  if (field === "messages" || field === "smb_message_echoes") {
+    const shared = !by && v.metadata?.phone_number_id ? await cardNumber() : null;
     if (shared && shared.phoneNumberId === v.metadata?.phone_number_id) {
       for (const s of v.statuses ?? []) await applyStatus(null, s);
       for (const m of v.messages ?? []) await receiveCard(shared, m, v.contacts ?? []);
       return;
     }
     const asset = v.metadata?.phone_number_id ? await db.whatsAppAsset.findUnique({ where: { phoneNumberId: v.metadata.phone_number_id }, include: { connection: true } }) : null;
-    if (!asset || asset.connection.status === "DISCONNECTED") return log.info({ field }, "webhook for a number that is not connected");
+    if (!asset || asset.connection.status === "DISCONNECTED" || !(await mayChange(asset.connection, by))) return log.info({ field }, "webhook for a number that is not connected");
     await db.whatsAppConnection.update({ where: { id: asset.connectionId }, data: { lastWebhookAt: new Date() } });
     for (const s of v.statuses ?? []) await applyStatus({ orgId: asset.organisationId, assetId: asset.id }, s);
     for (const m of v.messages ?? []) await ingest(asset, m, v.contacts ?? []);
+    for (const m of v.message_echoes ?? []) await recordEcho(asset, m);
     return;
   }
   const conn = await db.whatsAppConnection.findFirst({ where: { wabaId: { in: [entryId, v.waba_info?.waba_id ?? "-"] }, status: { not: "DISCONNECTED" } } });
-  if (!conn) return;
+  if (!conn || !(await mayChange(conn, by))) return;
   await db.whatsAppConnection.update({ where: { id: conn.id }, data: { lastWebhookAt: new Date() } });
   const template = { connectionId: conn.id, OR: [{ metaId: String(v.message_template_id ?? "-") }, { name: v.message_template_name ?? "-", language: v.message_template_language ?? "-" }] };
   switch (field) {
@@ -120,7 +140,7 @@ async function applyChange(entryId: string, field: string, v: Value) {
     case "account_update": {
       const e = v.event ?? "";
       if (e === "PARTNER_REMOVED" || e === "ACCOUNT_DELETED") {
-        await db.whatsAppConnection.update({ where: { id: conn.id }, data: { status: "DISCONNECTED", statusReason: `Access was removed in Meta${v.disconnection_info?.reason ? ` (${v.disconnection_info.reason})` : ""}.`, tokenEnc: null, webhookSubscribedAt: null, disconnectedAt: new Date() } });
+        await db.whatsAppConnection.update({ where: { id: conn.id }, data: { status: "DISCONNECTED", statusReason: `Access was removed in Meta${v.disconnection_info?.reason ? ` (${v.disconnection_info.reason})` : ""}.`, tokenEnc: null, appSecretEnc: null, webhookSubscribedAt: null, disconnectedAt: new Date() } });
         await db.automation.updateMany({ where: { organisationId: conn.organisationId, assetId: { in: (await db.whatsAppAsset.findMany({ where: { connectionId: conn.id } })).map((a) => a.id) } }, data: { enabled: false } });
       } else if (e === "ACCOUNT_RESTRICTION" || (e === "DISABLED_UPDATE" && v.ban_info?.waba_ban_state !== "REINSTATE")) {
         await db.whatsAppConnection.update({ where: { id: conn.id }, data: { status: "RESTRICTED", statusReason: v.restriction_info?.map((r) => r.restriction_type?.toLowerCase().replace(/_/g, " ")).filter(Boolean).join(", ") || "Meta restricted this account. See WhatsApp Manager for details." } });
@@ -176,6 +196,15 @@ async function threadFor(asset: Asset, m: WaMessage, contacts: WaContact[]) {
     if (method) c = await db.whatsAppConversation.update({ where: { id: c.id }, data: { contactId: method.contactId } });
   }
   return c;
+}
+
+/** Shows a reply that was written on the phone in the same thread as the ones sent from here. */
+async function recordEcho(asset: Asset, m: WaMessage & { to?: string }) {
+  if (!m.to || m.type === "reaction" || m.type === "system") return;
+  const c = await threadFor(asset, { ...m, from: m.to, from_user_id: undefined }, []);
+  const [at, text] = [new Date(Number(m.timestamp) * 1000), textOf(m) ?? `[${m.type}]`];
+  const made = await db.outboundMessage.createMany({ data: [{ organisationId: asset.organisationId, conversationId: c.id, idempotencyKey: `echo:${m.id}`, providerId: m.id, kind: m.type, text, payload: {}, status: "SENT", createdAt: at, sentAt: at }], skipDuplicates: true });
+  if (made.count) await db.whatsAppConversation.update({ where: { id: c.id }, data: { lastMessageAt: new Date(), lastPreview: text.slice(0, 140) } });
 }
 
 /** A message to the company's card number. It goes to the sender's own account or nowhere. */

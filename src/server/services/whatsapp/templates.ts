@@ -4,7 +4,7 @@ import { graph, type MetaTemplate, MetaError } from "../../adapters/meta/graph";
 import { audit, type Actor } from "../../audit";
 import { db, type Prisma } from "../../db";
 import { AppError, badRequest, conflict } from "../../errors";
-import { getConnection, noteTokenFailure, tokenOf } from "./connection";
+import { getConnection, noteTokenFailure, proofFor, tokenOf } from "./connection";
 
 const quality = (q: MetaTemplate["quality_score"]) => (typeof q === "string" ? q : q?.score) ?? null;
 
@@ -12,7 +12,7 @@ export async function syncTemplates(orgId: string, connectionId: string) {
   const conn = await getConnection(orgId, connectionId);
   let list: MetaTemplate[];
   try {
-    list = await graph.templates(conn.wabaId, tokenOf(conn));
+    list = await graph.templates(conn.wabaId, tokenOf(conn), proofFor(conn));
   } catch (e) {
     await noteTokenFailure(connectionId, e);
     if (e instanceof MetaError) throw new AppError(502, "meta_error", `Meta: ${e.message}`);
@@ -106,7 +106,7 @@ export async function submitTemplate(a: Actor, i: z.infer<typeof templateInput>)
   if (await db.messageTemplate.findFirst({ where: { connectionId: conn.id, name: i.name, language: i.language, status: { not: "DELETED" } } })) throw conflict("You already have a template with this name and language.");
   let r;
   try {
-    r = await graph.createTemplate(conn.wabaId, tokenOf(conn), { name: i.name, language: i.language, category: i.category, parameter_format: "POSITIONAL", components });
+    r = await graph.createTemplate(conn.wabaId, tokenOf(conn), { name: i.name, language: i.language, category: i.category, parameter_format: "POSITIONAL", components }, proofFor(conn));
   } catch (e) {
     await noteTokenFailure(conn.id, e);
     if (e instanceof MetaError) throw new AppError(e.httpStatus && e.httpStatus < 500 ? 422 : 502, "meta_error", `Meta did not accept this template: ${e.message}`);

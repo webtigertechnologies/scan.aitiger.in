@@ -11,7 +11,7 @@ import { contactVars, getContact, mobileIn } from "../contacts";
 import { getFile, readFileData } from "../files";
 import { meter } from "../usage";
 import { cardNumber } from "../../apps";
-import { noteTokenFailure, tokenOf } from "./connection";
+import { noteTokenFailure, proofFor, tokenOf } from "./connection";
 import { noteCardNumber, proofOf } from "./shared";
 
 export const WINDOW_MS = 24 * 3600_000;
@@ -24,7 +24,7 @@ type Convo = Prisma.WhatsAppConversationGetPayload<{ include: typeof convoInclud
 export async function lineOf(c: Pick<Convo, "asset">) {
   if (c.asset) {
     const { connection, phoneNumberId } = c.asset;
-    return { phone: phoneNumberId, wabaId: connection.wabaId, token: tokenOf(connection), proof: undefined, failed: (e: unknown) => noteTokenFailure(connection.id, e) };
+    return { phone: phoneNumberId, wabaId: connection.wabaId, token: tokenOf(connection), proof: proofFor(connection), failed: (e: unknown) => noteTokenFailure(connection.id, e) };
   }
   const n = await cardNumber();
   if (!n) throw new AppError(409, "not_connected", "The WhatsApp number for cards is not connected.");
