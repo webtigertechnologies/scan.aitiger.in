@@ -11,13 +11,13 @@ import { AppError } from "../../errors";
 import { hasRole } from "@/server/auth/roles";
 import { redis } from "../../redis";
 import { teamOptions } from "../accounts";
-import { addNote, addTags, contactInclude, type findDuplicates, listContacts, phonesIn, updateContact } from "../contacts";
+import { addNote, addTags, cardOf, contactInclude, type findDuplicates, listContacts, phonesIn, updateContact } from "../contacts";
 import { getFile, readFileData } from "../files";
 import { prefsOf } from "../prefs";
 import { addBack, createScan, discardScan, draftFrom, readNow, sameCard, saveScan } from "../scans";
 import { contactInput, contactPatch } from "../schemas";
 import { createTask, updateTask } from "../tasks";
-import { sendButtons, sendText } from "./outbound";
+import { contactCard, sendButtons, sendContactCard, sendText } from "./outbound";
 import { ownerOf } from "./shared";
 
 const MENU = `Here is what you can send me:
@@ -47,7 +47,7 @@ const FRESH_MS = 10 * 60_000;
 const BACK_WAIT_MS = 2 * 60_000;
 
 type Person = { aiAllowed: boolean; orgId: string; userId: string; name: string; zone: string; locale: string; country: string; canWrite: boolean; bulk: boolean };
-type Turn = { p: Person; c: WhatsAppConversation; m: InboundMessage; state: State; say: (t: string) => Promise<unknown>; ask: (t: string, b: { id: string; title: string }[]) => Promise<unknown> };
+type Turn = { card: (x: NonNullable<ReturnType<typeof contactCard>>) => Promise<unknown>; p: Person; c: WhatsAppConversation; m: InboundMessage; state: State; say: (t: string) => Promise<unknown>; ask: (t: string, b: { id: string; title: string }[]) => Promise<unknown> };
 
 /** Handles a teammate's messages one at a time and in order, so a note never overtakes its photo. */
 export async function runAssistant(conversationId: string) {
@@ -98,6 +98,7 @@ async function handle(m: InboundMessage) {
   const t: Turn = {
     p, c, m, state,
     say: (text) => sendText(actor, c.id, text, `reply:${m.id}:${n++}`),
+    card: (x) => sendContactCard(actor, c.id, x, `reply:${m.id}:${n++}`),
     ask: (text, buttons) => sendButtons(actor, c.id, text, buttons, `reply:${m.id}:${n++}`),
   };
   try {
@@ -198,7 +199,13 @@ export async function announceScan(scanId: string) {
   const prefs = c.sharedKey ? await prefsOf(p.orgId, p.userId) : null;
   if (prefs?.autoSave && p.canWrite && readsClearly(e)) {
     const r = await trySave(p, scan);
-    if ("saved" in r) return sendText(actor, c.id, `✅ Saved to your account.\n\n${details(e, scan.note)}${warnings(e)}\n\n${env().APP_URL}/contacts/${r.saved}\n\n${HOW_TO_FIX}`, key);
+    if ("saved" in r) {
+      // A message with a button holds less text than one without. The link and the hint must not be cut off.
+      const end = `${warnings(e)}\n\n${env().APP_URL}/contacts/${r.saved}\n\n${HOW_TO_FIX}`;
+      const body = `✅ Saved to your account.\n\n${details(e, scan.note).slice(0, 990 - end.length)}${end}`;
+      const button = await phoneButton(p, r.saved);
+      return button.length ? sendButtons(actor, c.id, body, button, key) : sendText(actor, c.id, body, key);
+    }
     if ("same" in r) return sendButtons(actor, c.id, `${details(e, scan.note)}\n\n${sameText(r.same)}`, sameButtons(scan.id, r.same), key);
   }
   if (p.bulk) return sendText(actor, c.id, `Read ${e.fields.name?.value ?? "a card with no clear name"}. Review it here: ${link2}`, key);
@@ -206,6 +213,12 @@ export async function announceScan(scanId: string) {
 }
 
 const reviewButtons = (id: string, canSave: boolean, hasBack: boolean) => [...(canSave ? [{ id: `save:${id}`, title: "Save contact" }] : []), ...(hasBack ? [] : [{ id: `back:${id}`, title: "Add back side" }]), { id: `drop:${id}`, title: "Discard" }];
+
+/** Offered only where the card can be saved, which takes a number with its country code. */
+async function phoneButton(p: Person, contactId: string) {
+  const c = await db.contact.findFirst({ where: { id: contactId, organisationId: p.orgId }, include: contactInclude });
+  return c && contactCard(await cardOf(p.orgId, p.userId, c)) ? [{ id: `card:${contactId}`, title: "Save to phone" }] : [];
+}
 
 const HOW_TO_FIX = "To correct something, reply like this: name: Priya Sharma";
 function details(e: Extraction, note?: string | null) {
@@ -221,6 +234,12 @@ async function pressed(t: Turn, id: string) {
   const { p, state } = t;
   const actor = { orgId: p.orgId, userId: p.userId, country: p.country };
   const [verb, a, b] = id.split(":");
+  if (verb === "card" && a) {
+    const c = await db.contact.findFirst({ where: { id: a, organisationId: p.orgId, archivedAt: null }, include: contactInclude });
+    if (!c) return t.say("I can no longer find that contact.");
+    const card = contactCard(await cardOf(p.orgId, p.userId, c));
+    return card ? t.card(card) : t.say(`This contact has no number that can go on a contact card. Add one, for example mobile: 9876543210\n${env().APP_URL}/contacts/${a}`);
+  }
   if (!p.canWrite) return t.say("Your role can view contacts but not change them.");
   if ((verb === "save" || verb === "new") && a) return save(t, a, verb === "new" ? { action: "new" } : { action: "ask" });
   if (verb === "update" && a && b) return save(t, a, { action: "update", contactId: b });
@@ -272,7 +291,9 @@ async function save(t: Turn, scanId: string, choice: Parameters<typeof saveScan>
   if ("problem" in r) return t.say(`I cannot save this yet. ${r.problem} Reply with the correct value, for example name: Priya Sharma`);
   if ("same" in r) return t.ask(sameText(r.same), sameButtons(scanId, r.same));
   about(state, { contactId: r.saved });
-  return t.say(`Saved ${r.name}.\n${env().APP_URL}/contacts/${r.saved}\n\nSend a note, a #tag, or "remind me to call on Friday at 4 pm".`);
+  const text = `Saved ${r.name}.\n${env().APP_URL}/contacts/${r.saved}\n\nSend a note, a #tag, or "remind me to call on Friday at 4 pm".`;
+  const button = await phoneButton(p, r.saved);
+  return button.length ? t.ask(text, button) : t.say(text);
 }
 
 type Same = Awaited<ReturnType<typeof findDuplicates>>[number];

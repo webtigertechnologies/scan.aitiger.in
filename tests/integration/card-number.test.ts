@@ -16,7 +16,7 @@ const deliver = (body: object) => hook(body, `sha256=${createHmac("sha256", SECR
 const wa = (p: { phone: string }) => `91${p.phone}`;
 const say = (from: string, t: string) => deliver(inbound(W, from, text(t)));
 const photoOf = async (lines: string[]) => ({ type: "image", image: { id: await mock.media(N, await cardImage(lines), "image/png"), mime_type: "image/png" } });
-const answers = async (to: string) => (await sent(N)).filter((m) => m.to === to).map((m) => (m.text?.body ?? m.interactive?.body.text) as string);
+const answers = async (to: string) => (await sent(N)).filter((m) => m.to === to).map((m) => (m.text?.body ?? m.interactive?.body.text ?? "") as string);
 const answer = (to: string, find: string) => until(`"${find}" to ${to}`, async () => (await answers(to)).find((t) => t.includes(find)), 28_000);
 const contacts = async (p: Person) => (await p.ok("GET", "contacts")).data as { id: string; name: string }[];
 
@@ -99,6 +99,27 @@ describe("the company's WhatsApp number for cards", () => {
     expect((await hook(forged, `sha256=${"0".repeat(64)}`)).status).toBeGreaterThanOrEqual(400);
     expect((await admin.ok("GET", "platform/webhook")).data.refused).toBeTruthy();
     expect((await p.ok("GET", "scans")).pagination.total).toBe(1);
+  }, 60_000);
+
+  it("sends a contact card that the phone can save, only for the sender's own contacts", async () => {
+    const press = (from: string, id: string) => deliver(inbound(W, from, { type: "interactive", interactive: { type: "button_reply", button_reply: { id, title: "Save to phone" } } }));
+    const buttons = async (to: string) => (await sent(N)).filter((m) => m.to === to).flatMap((m) => (m.interactive?.action.buttons ?? []).map((b: { reply: { id: string; title: string } }) => b.reply));
+    const cards = async (to: string) => (await sent(N)).filter((m) => m.to === to && m.type === "contacts").map((m) => m.contacts);
+    const [c] = await contacts(sohan);
+    const b = (await buttons(wa(sohan))).find((x) => x.title === "Save to phone");
+    expect(b).toEqual({ id: `card:${c!.id}`, title: "Save to phone" });
+    await press(wa(mukesh), b!.id);
+    await answer(wa(mukesh), "no longer find that contact");
+    expect(await cards(wa(mukesh))).toEqual([]);
+    await press(wa(sohan), b!.id);
+    const card = await until("the card", async () => (await cards(wa(sohan)))[0]);
+    expect(card).toEqual([{
+      name: { formatted_name: "Priya Sharma", first_name: "Priya", last_name: "Sharma" },
+      phones: [{ phone: "+919820011111", type: "Mobile", wa_id: "919820011111" }, { phone: "+912223456789", type: "Work" }],
+      emails: [{ email: "priya@lotustextiles.com", type: "Work" }],
+      org: { company: "Lotus Textiles Pvt Ltd", title: "Sales Manager" },
+      addresses: [expect.objectContaining({ city: "Delhi", type: "Work" })],
+    }]);
   }, 60_000);
 
   it("takes corrections by reply", async () => {

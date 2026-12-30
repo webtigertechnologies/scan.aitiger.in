@@ -1,3 +1,5 @@
+import { nameFor } from "@/lib/prefs";
+import { prefsOf } from "./prefs";
 import type { Contact, ContactAddress, ContactMethod } from "@/generated/prisma/client";
 import { fold, mobileOf, normalizeEmail, normalizePhone, hashtags, normalizeTag, splitNumbers } from "@/lib/normalize";
 import type { Vars } from "@/lib/variables";
@@ -30,6 +32,11 @@ type Method = Pick<ContactMethod, "kind" | "value" | "normalized" | "isPrimary">
 /** The contact's one mobile number. Every other number is a phone number. */
 export const mobileIn = <M extends Method>(methods: M[]) => methods.find((m) => m.kind === "PHONE" && m.isPrimary);
 export const phonesIn = <M extends Method>(methods: M[]) => methods.filter((m) => m.kind === "PHONE" && !m.isPrimary);
+
+/** What goes on a contact card for a phone, with the name written the way the person chose in their preferences. */
+export async function cardOf(orgId: string, userId: string, c: FullContact) {
+  return { ...c, name: nameFor((await prefsOf(orgId, userId)).nameFormat, c), mobile: mobileIn(c.methods)?.normalized ?? null, phones: phonesIn(c.methods).map((m) => m.normalized), emails: c.methods.filter((m) => m.kind === "EMAIL").map((m) => m.normalized), address: c.addresses[0] };
+}
 
 export function buildMethods(i: { mobile?: string | null; phones: string[]; emails: string[] }, country: string): Method[] {
   const { emails } = i;

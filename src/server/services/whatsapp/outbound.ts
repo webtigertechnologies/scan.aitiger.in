@@ -126,6 +126,36 @@ export async function sendButtons(a: Actor, conversationId: string, text: string
   });
 }
 
+type CardDetails = { name: string; company?: string | null; title?: string | null; website?: string | null; mobile?: string | null; phones: string[]; emails: string[]; address?: { line?: string | null; city?: string | null; region?: string | null; country?: string | null } | null };
+
+/**
+ * WhatsApp's own contact card. Its "Save contact" button puts the person in the
+ * phone's address book. Meta shows that button only when a number carries a
+ * `wa_id`, so the main number gets one: the mobile number, or else the first
+ * number with a country code.
+ */
+export function contactCard(c: CardDetails) {
+  const words = c.name.trim().split(/\s+/);
+  const last = words.length > 1 ? words.pop() : undefined;
+  const numbers = [...(c.mobile ? [{ phone: c.mobile, type: "Mobile" }] : []), ...c.phones.map((phone) => ({ phone, type: "Work" }))];
+  const main = numbers.find((n) => n.phone.startsWith("+"));
+  if (!main) return null;
+  const a = c.address;
+  return {
+    name: { formatted_name: c.name, first_name: words.join(" "), ...(last ? { last_name: last } : {}) },
+    phones: numbers.map((n) => (n === main ? { ...n, wa_id: n.phone.slice(1) } : n)),
+    ...(c.emails.length ? { emails: c.emails.map((email) => ({ email, type: "Work" })) } : {}),
+    ...(c.company || c.title ? { org: { ...(c.company ? { company: c.company } : {}), ...(c.title ? { title: c.title } : {}) } } : {}),
+    ...(c.website ? { urls: [{ url: c.website, type: "Work" }] } : {}),
+    ...(a && (a.line || a.city || a.region || a.country) ? { addresses: [{ ...(a.line ? { street: a.line } : {}), ...(a.city ? { city: a.city } : {}), ...(a.region ? { state: a.region } : {}), ...(a.country ? { country: a.country } : {}), type: "Work" }] } : {}),
+  };
+}
+
+export async function sendContactCard(a: Actor, conversationId: string, card: NonNullable<ReturnType<typeof contactCard>>, idempotencyKey: string) {
+  await assertMayMessage(a.orgId, await getConversation(a.orgId, conversationId), false);
+  return queueMessage(a, { conversationId, idempotencyKey, kind: "contacts", text: `Contact card: ${card.name.formatted_name}`, payload: { type: "contacts", contacts: [card] } });
+}
+
 const MEDIA_KINDS: Record<string, "image" | "document" | "audio" | "video"> = { "image/jpeg": "image", "image/png": "image", "video/mp4": "video", "audio/ogg": "audio", "audio/mpeg": "audio", "audio/aac": "audio", "audio/amr": "audio", "audio/mp4": "audio" };
 const mediaKind = (mime: string) => MEDIA_KINDS[mime] ?? (mime.startsWith("application/") ? "document" : null);
 

@@ -164,6 +164,7 @@ How a photo finds its account:
 - From any other number nothing is stored. The sender is told how to sign up, at most twice an hour.
 - A card with a clear name and a clear number or email, for somebody not yet known, is saved at once. Every other card waits under **Card scans**. People can turn this off for themselves.
 - A reply such as `designation: Sales Head` corrects the last card.
+- The **Save to phone** button under a saved card answers with WhatsApp's own contact card. Its **Save contact** button puts the person in the phone's address book. A contact without any number with a country code gets no button.
 
 Replies on this number do not count towards a customer's message limit, but Meta may bill your account for them. If Azure refuses the key or stays unreachable, the card is read on this server and the page shows the problem.
 
