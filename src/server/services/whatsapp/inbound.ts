@@ -1,3 +1,4 @@
+import type { WhatsAppConversation } from "@/generated/prisma/client";
 import { graph, MetaError } from "../../adapters/meta/graph";
 import { activity } from "../../audit";
 import { hashToken, sha256 } from "../../crypto";
@@ -5,10 +6,11 @@ import { db, type Prisma } from "../../db";
 import { PermanentError } from "../../errors";
 import { log } from "../../logger";
 import { enqueue } from "../../queues";
-import { withinLimit } from "../../redis";
+import { redis, withinLimit } from "../../redis";
 import { saveFile } from "../files";
-import { noteTokenFailure, tokenOf } from "./connection";
-import { applyStatus, sendText } from "./outbound";
+import { cardNumber } from "../../apps";
+import { applyStatus, lineOf, sendText } from "./outbound";
+import { routeSender, sharedThread } from "./shared";
 
 /* The payload types list only what is read. Meta adds fields over time, and unknown ones are ignored. */
 type WaMedia = { id: string; mime_type?: string; caption?: string; filename?: string; voice?: boolean };
@@ -37,7 +39,7 @@ type Value = {
   metadata?: { phone_number_id?: string; display_phone_number?: string };
   contacts?: WaContact[];
   messages?: WaMessage[];
-  statuses?: Parameters<typeof applyStatus>[2][];
+  statuses?: Parameters<typeof applyStatus>[1][];
   event?: string;
   waba_info?: { waba_id?: string };
   message_template_id?: string | number;
@@ -82,10 +84,16 @@ export async function processWebhook(id: string) {
 
 async function applyChange(entryId: string, field: string, v: Value) {
   if (field === "messages") {
+    const shared = v.metadata?.phone_number_id ? await cardNumber() : null;
+    if (shared && shared.phoneNumberId === v.metadata?.phone_number_id) {
+      for (const s of v.statuses ?? []) await applyStatus(null, s);
+      for (const m of v.messages ?? []) await receiveCard(shared, m, v.contacts ?? []);
+      return;
+    }
     const asset = v.metadata?.phone_number_id ? await db.whatsAppAsset.findUnique({ where: { phoneNumberId: v.metadata.phone_number_id }, include: { connection: true } }) : null;
     if (!asset || asset.connection.status === "DISCONNECTED") return log.info({ field }, "webhook for a number that is not connected");
     await db.whatsAppConnection.update({ where: { id: asset.connectionId }, data: { lastWebhookAt: new Date() } });
-    for (const s of v.statuses ?? []) await applyStatus(asset.organisationId, asset.id, s);
+    for (const s of v.statuses ?? []) await applyStatus({ orgId: asset.organisationId, assetId: asset.id }, s);
     for (const m of v.messages ?? []) await ingest(asset, m, v.contacts ?? []);
     return;
   }
@@ -170,13 +178,22 @@ async function threadFor(asset: Asset, m: WaMessage, contacts: WaContact[]) {
   return c;
 }
 
+/** A message to the company's card number. It goes to the sender's own account or nowhere. */
+async function receiveCard(n: NonNullable<Awaited<ReturnType<typeof cardNumber>>>, m: WaMessage, contacts: WaContact[]) {
+  if (m.type === "system" || (await db.inboundMessage.findUnique({ where: { providerId: m.id }, select: { id: true } }))) return;
+  const waId = m.from ?? null;
+  const from = { waId, bsuid: m.from_user_id ?? contacts.find((c) => c.wa_id && c.wa_id === waId)?.user_id ?? null };
+  await redis().set("cards:last-message", Date.now()).catch(() => undefined);
+  const to = await routeSender(n, from, m.id, m.text?.body);
+  if (!to) return;
+  const c = await sharedThread(to.orgId, from, contacts.find((x) => (waId && x.wa_id === waId) || (from.bsuid && x.user_id === from.bsuid))?.profile?.name);
+  await record(c, m, { isAssistant: true });
+}
+
 async function ingest(asset: Asset, m: WaMessage, contacts: WaContact[]) {
   const orgId = asset.organisationId;
   if (await db.inboundMessage.findUnique({ where: { providerId: m.id }, select: { id: true } })) return;
-  let c = await threadFor(asset, m, contacts);
-  const media = mediaOf(m);
-  const text = textOf(m);
-  const sentAt = new Date(Number(m.timestamp) * 1000);
+  const c = await threadFor(asset, m, contacts);
 
   const code = m.text && /^\s*link\s+(\d{6})\s*$/i.exec(m.text.body)?.[1];
   if (code) await linkMember(orgId, c, code);
@@ -184,11 +201,23 @@ async function ingest(asset: Asset, m: WaMessage, contacts: WaContact[]) {
     where: { organisationId: orgId, verifiedAt: { not: null }, OR: [{ waId: c.waId ?? "-" }, { bsuid: c.bsuid ?? "-" }], user: { memberships: { some: { organisationId: orgId, status: "ACTIVE" } } } },
   });
   const isAssistant = Boolean(link);
+  if (!(await record(c, m, { isAssistant, code: Boolean(code) }))) return;
+  if (code) {
+    await sendText({ orgId, userId: null }, c.id, isAssistant ? "Your WhatsApp is linked. Send a photo of a business card to save a contact, or type menu to see what else you can do." : "That code is not valid or has expired. Open Settings, then WhatsApp assistant, to get a new one.", `link:${m.id}`);
+  }
+}
+
+/** Stores a message in its thread and starts what follows from it. False when it was stored before. */
+async function record(thread: WhatsAppConversation, m: WaMessage, { isAssistant, code = false }: { isAssistant: boolean; code?: boolean }) {
+  const orgId = thread.organisationId;
+  const media = mediaOf(m);
+  const text = textOf(m);
+  const sentAt = new Date(Number(m.timestamp) * 1000);
   const isEvent = m.type === "reaction" || m.type === "system";
   const made = await db.inboundMessage.createMany({
     data: [{
       organisationId: orgId,
-      conversationId: c.id,
+      conversationId: thread.id,
       providerId: m.id,
       type: m.type,
       text,
@@ -201,13 +230,13 @@ async function ingest(asset: Asset, m: WaMessage, contacts: WaContact[]) {
     }],
     skipDuplicates: true,
   });
-  if (!made.count) return;
+  if (!made.count) return false;
   const row = await db.inboundMessage.findUniqueOrThrow({ where: { providerId: m.id } });
-  c = await db.whatsAppConversation.update({
-    where: { id: c.id },
+  const c = await db.whatsAppConversation.update({
+    where: { id: thread.id },
     data: {
       isAssistant,
-      ...(isEvent ? {} : { lastInboundAt: !c.lastInboundAt || sentAt > c.lastInboundAt ? sentAt : c.lastInboundAt, resolvedAt: null, unreadCount: { increment: 1 } }),
+      ...(isEvent ? {} : { lastInboundAt: !thread.lastInboundAt || sentAt > thread.lastInboundAt ? sentAt : thread.lastInboundAt, resolvedAt: null, unreadCount: { increment: 1 } }),
       lastMessageAt: new Date(),
       lastPreview: (text ?? `[${m.type}]`).slice(0, 140),
     },
@@ -215,11 +244,8 @@ async function ingest(asset: Asset, m: WaMessage, contacts: WaContact[]) {
   if (!isAssistant && m.text) await optOutOrIn(orgId, c, m.text.body);
   if (media) await enqueue("whatsapp", "media", { orgId, id: row.id });
   else if (isAssistant) await enqueue("whatsapp", "assistant", { orgId, id: c.id });
-  if (code) {
-    const ok = isAssistant;
-    await sendText({ orgId, userId: null }, c.id, ok ? "Your WhatsApp is linked. Send a photo of a business card to save a contact, or type menu to see what else you can do." : "That code is not valid or has expired. Open Settings, then WhatsApp assistant, to get a new one.", `link:${m.id}`);
-  }
   if (!isAssistant && c.contactId && !isEvent) await activity({ orgId, userId: null }, { type: "message", summary: "WhatsApp message received", contactId: c.contactId, conversationId: c.id });
+  return true;
 }
 
 async function linkMember(orgId: string, c: { id: string; waId: string | null; bsuid: string | null }, code: string) {
@@ -245,24 +271,25 @@ async function optOutOrIn(orgId: string, c: { waId: string | null; bsuid: string
   }
 }
 
-/** Downloads one attachment with the credentials of the tenant whose number received it. */
+/** Downloads one attachment with the credentials of the number that received it. */
 export async function fetchMedia(id: string, lastAttempt: boolean) {
   const m = await db.inboundMessage.findUnique({ where: { id }, include: { conversation: { include: { asset: { include: { connection: true } } } } } });
   if (!m?.mediaId || m.mediaStatus === "STORED") return;
-  const { asset } = m.conversation;
   const next = () => (m.conversation.isAssistant ? enqueue("whatsapp", "assistant", { orgId: m.organisationId, id: m.conversationId }) : undefined);
   const fail = async (msg: string) => {
     await db.inboundMessage.update({ where: { id }, data: { mediaStatus: "FAILED", mediaError: msg.slice(0, 300) } });
     await next();
   };
+  let line: Awaited<ReturnType<typeof lineOf>> | undefined;
   try {
-    const data = await graph.downloadMedia(m.mediaId, asset.phoneNumberId, tokenOf(asset.connection), 25 * 1024 * 1024);
+    line = await lineOf(m.conversation);
+    const data = await graph.downloadMedia(m.mediaId, line.phone, line.token, 25 * 1024 * 1024, line.proof);
     const name = (m.payload as { filename?: string } | null)?.filename ?? `whatsapp-${m.type}`;
     const f = await saveFile({ orgId: m.organisationId, data, fileName: name, rule: m.type === "audio" ? "audio" : "media", kind: "whatsapp", contactId: m.conversation.isAssistant ? undefined : (m.conversation.contactId ?? undefined) });
     await db.inboundMessage.update({ where: { id }, data: { attachmentId: f.id, mediaStatus: "STORED", mediaError: null } });
     await next();
   } catch (e) {
-    await noteTokenFailure(asset.connectionId, e);
+    await line?.failed(e);
     const retry = e instanceof MetaError ? e.transient : !("status" in (e as object));
     if (retry && !lastAttempt) throw e;
     await fail((e as Error).message);

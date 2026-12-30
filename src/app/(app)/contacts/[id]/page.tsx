@@ -41,7 +41,7 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
   ]);
   const edit = c.can("MEMBER") && !x.mergedIntoId;
   const a = x.addresses[0];
-  const place = [a?.line, a?.city, a?.region, a?.country].filter(Boolean).join(", ");
+  const place = [a?.line, ...[a?.city, a?.region, a?.country].filter((v) => v && !a?.line?.toLowerCase().includes(v.toLowerCase()))].filter(Boolean).join(", ");
   const src = (x.fieldSources ?? {}) as Record<string, string | string[]>;
   const side = (k: string) => (typeof src[k] === "string" ? <span className="small soft"> (card {src[k] as string})</span> : null);
   const phones = x.methods.filter((m) => m.kind === "PHONE");
@@ -79,8 +79,12 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
           </Card>
         </div>
         <div className="stack-l">
+          {scan?.frontId && files.some((f) => f.id === scan.frontId) && <Card title="Visiting card">{[scan.frontId, scan.backId].map((id, i) => id && files.some((f) => f.id === id) && <a key={id} href={`/api/v1/attachments/${id}`} target="_blank"><img className="shot" src={`/api/v1/attachments/${id}`} alt={i ? "Visiting card, back" : "Visiting card, front"} loading="lazy" /></a>)}</Card>}
           <Card title="Details">
             <dl className="facts">
+              <dt>Name</dt><dd>{x.name}</dd>
+              {x.title && <><dt>Designation</dt><dd>{x.title}</dd></>}
+              {x.company && <><dt>Company</dt><dd>{x.company}</dd></>}
               {phones.map((m) => <PhoneRow key={m.id} v={m.value} n={m.normalized} />)}
               {mails.map((m) => <MailRow key={m.id} v={m.value} />)}
               {x.website && <><dt>Website</dt><dd><a href={x.website} rel="noreferrer noopener nofollow" target="_blank">{x.website.replace(/^https?:\/\//, "")}</a>{side("website")}</dd></>}
@@ -98,7 +102,6 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
             {edit && (consent?.granted ? <ActionButton to={`contacts/${x.id}/consent`} body={{ granted: false, evidence: "" }} confirm="Stop WhatsApp messages to this person?">Record opt-out</ActionButton> : <ActionForm to={`contacts/${x.id}/consent`} extra={{ granted: true }} submit="Record permission"><Field label="How did they agree?"><input name="evidence" required placeholder="Asked at the booth" /></Field></ActionForm>)}
           </Card>
           <Card title="Files">
-            {scan?.frontId && files.some((f) => f.id === scan.frontId) && <a href={`/api/v1/attachments/${scan.frontId}`} target="_blank"><img className="shot" src={`/api/v1/attachments/${scan.frontId}`} alt="Business card, front" loading="lazy" /></a>}
             {files.length > 0 && <ul className="plain stack-s">{files.map((f) => <li key={f.id} className="row between"><a href={`/api/v1/attachments/${f.id}`} target="_blank" className="grow clip">{f.kind === "card" ? "Card photo" : f.fileName}</a>{(c.can("MANAGER") || f.uploadedById === c.userId) && edit && <ActionButton to={`attachments/${f.id}`} method="DELETE" confirm="Delete this file?" className="btn sm bare">Delete</ActionButton>}</li>)}</ul>}
             {edit && <ActionForm files to={`contacts/${x.id}/attachments`} submit="Add file" busy="Uploading…" reset><Field label="Add a file" hint="PDF, Office document or image, up to 20 MB."><input type="file" name="file" required /></Field></ActionForm>}
           </Card>
@@ -117,5 +120,5 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
     </>
   );
 }
-const PhoneRow = ({ v, n }: { v: string; n: string }) => <><dt>Phone</dt><dd><a href={`tel:${n}`}>{v}</a></dd></>;
+const PhoneRow = ({ v, n }: { v: string; n: string }) => <><dt>{/^\+91[6-9]\d{9}$/.test(n) ? "Mobile" : "Phone"}</dt><dd><a href={`tel:${n}`}>{v}</a></dd></>;
 const MailRow = ({ v }: { v: string }) => <><dt>Email</dt><dd><a href={`mailto:${v}`}>{v}</a></dd></>;

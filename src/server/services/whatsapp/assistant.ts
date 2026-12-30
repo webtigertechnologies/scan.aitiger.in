@@ -1,6 +1,6 @@
-import type { InboundMessage, WhatsAppConversation } from "@/generated/prisma/client";
-import { type Extraction, finish } from "@/lib/card-parse";
-import { normalizeTag } from "@/lib/normalize";
+import type { CardScan, InboundMessage, WhatsAppConversation } from "@/generated/prisma/client";
+import { type Extraction, finish, LOW_CONFIDENCE } from "@/lib/card-parse";
+import { normalizeEmail, normalizeTag, normalizeWebsite } from "@/lib/normalize";
 import { eventNow } from "@/lib/prefs";
 import { formatWhen, parseReminder } from "@/lib/when";
 import { transcribe, transcriptionConfigured } from "../../adapters/ai";
@@ -11,13 +11,14 @@ import { AppError } from "../../errors";
 import { hasRole } from "@/server/auth/roles";
 import { redis } from "../../redis";
 import { teamOptions } from "../accounts";
-import { addNote, addTags, findDuplicates, listContacts, updateContact } from "../contacts";
+import { addNote, addTags, contactInclude, type findDuplicates, listContacts, updateContact } from "../contacts";
 import { getFile, readFileData } from "../files";
 import { prefsOf } from "../prefs";
 import { addBack, createScan, discardScan, draftFrom, readNow, sameCard, saveScan } from "../scans";
-import { contactInput } from "../schemas";
+import { contactInput, contactPatch } from "../schemas";
 import { createTask, updateTask } from "../tasks";
 import { sendButtons, sendText } from "./outbound";
+import { ownerOf } from "./shared";
 
 const MENU = `Here is what you can send me:
 
@@ -68,11 +69,13 @@ export async function runAssistant(conversationId: string) {
 }
 
 async function personFor(c: WhatsAppConversation): Promise<Person | null> {
-  const link = await db.memberPhoneLink.findFirst({ where: { organisationId: c.organisationId, verifiedAt: { not: null }, OR: [{ waId: c.waId ?? "-" }, { bsuid: c.bsuid ?? "-" }] }, include: { user: true, organisation: true } });
-  if (!link) return null;
-  const member = await db.membership.findUnique({ where: { organisationId_userId: { organisationId: c.organisationId, userId: link.userId } } });
+  // On the company's card number the sender decides, checked again for every message.
+  const userId = c.sharedKey ? (await ownerOf(c))?.id : (await db.memberPhoneLink.findFirst({ where: { organisationId: c.organisationId, verifiedAt: { not: null }, OR: [{ waId: c.waId ?? "-" }, { bsuid: c.bsuid ?? "-" }] } }))?.userId;
+  if (!userId) return null;
+  const member = await db.membership.findUnique({ where: { organisationId_userId: { organisationId: c.organisationId, userId } }, include: { user: true, organisation: true } });
   if (member?.status !== "ACTIVE") return null;
-  return { aiAllowed: link.organisation.aiAllowed, orgId: c.organisationId, userId: link.userId, name: link.user.name, zone: link.user.timezone, locale: link.user.locale, country: link.organisation.defaultCountry, canWrite: hasRole(member.role, "MEMBER"), bulk: link.organisation.bulkScanEnabled };
+  const { user, organisation: org } = member;
+  return { aiAllowed: org.aiAllowed, orgId: org.id, userId, name: user.name, zone: user.timezone, locale: user.locale, country: org.defaultCountry, canWrite: hasRole(member.role, "MEMBER"), bulk: org.bulkScanEnabled };
 }
 
 async function handle(m: InboundMessage) {
@@ -110,7 +113,7 @@ async function handle(m: InboundMessage) {
 const about = (s: State, x: { scanId?: string; contactId?: string }) => Object.assign(s, { scanId: undefined, contactId: undefined }, x, { at: Date.now() });
 
 async function route(t: Turn) {
-  const { p, m, state } = t;
+  const { p, m } = t;
   if (m.mediaStatus === "FAILED") return t.say(`I could not download that file. ${m.mediaError ?? ""} Please send it again.`);
   const button = (m.payload as { interactive?: { button_reply?: { id: string } } } | null)?.interactive?.button_reply?.id;
   if (button) return pressed(t, button);
@@ -127,8 +130,11 @@ async function route(t: Turn) {
     return words(t, heard);
   }
   if (m.type === "document" && m.attachmentId) {
-    if (!state.contactId) return t.say("Which contact is this file for? Save or find the contact first, then send the file again.");
-    await db.attachment.updateMany({ where: { id: m.attachmentId, organisationId: p.orgId }, data: { contactId: state.contactId } });
+    // People also send a card as a file, to keep its quality.
+    if ((await getFile(p.orgId, m.attachmentId)).mimeType.startsWith("image/")) return photo(t, m.attachmentId);
+    const about = await currentContact(t);
+    if (!about) return t.say("Which contact is this file for? Save or find the contact first, then send the file again.");
+    await db.attachment.updateMany({ where: { id: m.attachmentId, organisationId: p.orgId }, data: { contactId: about.id } });
     return t.say("Saved the file on that contact.");
   }
   if (m.text) return words(t, m.text);
@@ -166,30 +172,49 @@ async function photo(t: Turn, attachmentId: string, again = false) {
   if (!p.bulk) await t.say("Got it. Reading the card now.");
 }
 
-/** Called by the worker when a card sent on WhatsApp has been read. */
+/** Good enough to save without asking: a clear name, and at least one clear number or email with none in doubt. */
+export function readsClearly(e: Extraction) {
+  const ways = [...e.phones, ...e.emails];
+  return (e.fields.name?.confidence ?? 0) >= LOW_CONFIDENCE && ways.length > 0 && ways.every((f) => f.confidence >= LOW_CONFIDENCE);
+}
+
+/**
+ * Called by the worker when a card sent on WhatsApp has been read. A card that
+ * came to the company's card number is saved at once when it reads clearly and
+ * is nobody known. The answer goes to the thread the photo came from.
+ */
 export async function announceScan(scanId: string) {
   const scan = await db.cardScan.findUnique({ where: { id: scanId } });
   if (!scan || scan.source !== "whatsapp" || !scan.createdById) return;
-  const link = await db.memberPhoneLink.findFirst({ where: { organisationId: scan.organisationId, userId: scan.createdById, verifiedAt: { not: null } }, include: { organisation: true } });
-  const c = link && (await db.whatsAppConversation.findFirst({ where: { organisationId: scan.organisationId, isAssistant: true, OR: [{ waId: link.waId ?? "-" }, { bsuid: link.bsuid ?? "-" }] }, orderBy: { lastInboundAt: "desc" } }));
-  if (!c) return;
+  const photo = scan.frontId ? await db.inboundMessage.findFirst({ where: { organisationId: scan.organisationId, attachmentId: scan.frontId }, include: { conversation: true } }) : null;
+  const c = photo?.conversation;
+  const p = c?.isAssistant ? await personFor(c) : null;
+  if (!c || p?.userId !== scan.createdById) return;
   const actor = { orgId: scan.organisationId, userId: null };
   const key = `scan:${scan.id}:${scan.updatedAt.getTime()}`;
   const link2 = `${env().APP_URL}/scans/${scan.id}`;
   if (scan.status === "FAILED") return sendText(actor, c.id, `I could not read that card. ${scan.error ?? ""}\n\nSend a clearer photo, or enter it here: ${link2}`, key);
   const e = scan.extraction as Extraction;
-  if (link.organisation.bulkScanEnabled) return sendText(actor, c.id, `Read ${e.fields.name?.value ?? "a card with no clear name"}. Review it here: ${link2}`, key);
+  const prefs = c.sharedKey ? await prefsOf(p.orgId, p.userId) : null;
+  if (prefs?.autoSave && p.canWrite && readsClearly(e)) {
+    const r = await trySave(p, scan);
+    if ("saved" in r) return sendText(actor, c.id, `✅ Saved to your account.\n\n${details(e, scan.note)}${warnings(e)}\n\n${env().APP_URL}/contacts/${r.saved}\n\n${HOW_TO_FIX}`, key);
+    if ("same" in r) return sendButtons(actor, c.id, `${details(e, scan.note)}\n\n${sameText(r.same)}`, sameButtons(scan.id, r.same), key);
+  }
+  if (p.bulk) return sendText(actor, c.id, `Read ${e.fields.name?.value ?? "a card with no clear name"}. Review it here: ${link2}`, key);
   return sendButtons(actor, c.id, summary(e, scan.note), reviewButtons(scan.id, Boolean(e.fields.name), Boolean(scan.backId)), key);
 }
 
 const reviewButtons = (id: string, canSave: boolean, hasBack: boolean) => [...(canSave ? [{ id: `save:${id}`, title: "Save contact" }] : []), ...(hasBack ? [] : [{ id: `back:${id}`, title: "Add back side" }]), { id: `drop:${id}`, title: "Discard" }];
 
-function summary(e: Extraction, note?: string | null) {
+const HOW_TO_FIX = "To correct something, reply like this: name: Priya Sharma";
+function details(e: Extraction, note?: string | null) {
   const f = e.fields;
-  const rows = [["Name", f.name?.value], ["Company", f.company?.value], ["Title", f.title?.value], ["Phone", e.phones.map((x) => x.value).join(", ")], ["Email", e.emails.map((x) => x.value).join(", ")], ["Website", f.website?.value], ["Address", f.address?.value], ["City", f.city?.value], ["Note", note]].filter(([, v]) => v);
-  const issues = e.issues.length ? `\n\n⚠️ Please check:\n${e.issues.map((i) => `• ${i}`).join("\n")}` : "";
-  return `${rows.map(([k, v]) => `*${k}:* ${v}`).join("\n")}${issues}\n\nTo correct something, reply like this: name: Priya Sharma`.slice(0, 1020);
+  const rows = [["Name", f.name?.value], ["Company", f.company?.value], ["Designation", f.title?.value], ["Mobile", e.phones.map((x) => x.value).join(", ")], ["Email", e.emails.map((x) => x.value).join(", ")], ["Website", f.website?.value], ["Address", f.address?.value], ["City", f.city?.value], ["State", f.region?.value], ["Note", note]].filter(([, v]) => v);
+  return rows.map(([k, v]) => `*${k}:* ${v}`).join("\n").slice(0, 700);
 }
+const warnings = (e: Extraction) => (e.issues.length ? `\n\n⚠️ Please check:\n${e.issues.map((i) => `• ${i}`).join("\n")}`.slice(0, 250) : "");
+const summary = (e: Extraction, note?: string | null) => `${details(e, note)}${warnings(e)}\n\n${HOW_TO_FIX}`;
 
 async function pressed(t: Turn, id: string) {
   const { p, state } = t;
@@ -242,28 +267,37 @@ async function save(t: Turn, scanId: string, choice: Parameters<typeof saveScan>
   const { p, state } = t;
   const scan = await db.cardScan.findFirst({ where: { id: scanId, organisationId: p.orgId } });
   if (!scan) return t.say("I can no longer find that card.");
+  const r = await trySave(p, scan, choice);
+  if ("problem" in r) return t.say(`I cannot save this yet. ${r.problem} Reply with the correct value, for example name: Priya Sharma`);
+  if ("same" in r) return t.ask(sameText(r.same), sameButtons(scanId, r.same));
+  about(state, { contactId: r.saved });
+  return t.say(`Saved ${r.name}.\n${env().APP_URL}/contacts/${r.saved}\n\nSend a note, a #tag, or "remind me to call on Friday at 4 pm".`);
+}
+
+type Same = Awaited<ReturnType<typeof findDuplicates>>[number];
+const sameText = (d: Same) => `You may already have this person: ${d.name}${d.company ? `, ${d.company}` : ""}. ${d.reason}.`;
+const sameButtons = (scanId: string, d: Same) => [{ id: `update:${scanId}:${d.id}`, title: "Update existing" }, { id: `new:${scanId}`, title: "Save as new" }];
+
+async function trySave(p: Person, scan: CardScan, choice: Parameters<typeof saveScan>[3] = { action: "ask" }): Promise<{ saved: string; name: string } | { same: Same } | { problem: string }> {
   const parsed = contactInput.safeParse(clean(draftFrom(scan)));
-  if (!parsed.success) return t.say(`I cannot save this yet. ${parsed.error.issues[0]?.message ?? ""} Reply with the correct value, for example name: Priya Sharma`);
+  if (!parsed.success) return { problem: parsed.error.issues[0]?.message ?? "" };
   try {
-    const id = await saveScan({ orgId: p.orgId, userId: p.userId, country: p.country }, scanId, parsed.data, choice, "whatsapp");
-    about(state, { contactId: id });
-    return t.say(`Saved ${parsed.data.name}.\n${env().APP_URL}/contacts/${id}\n\nSend a note, a #tag, or "remind me to call on Friday at 4 pm".`);
+    return { saved: await saveScan({ orgId: p.orgId, userId: p.userId, country: p.country }, scan.id, parsed.data, choice, "whatsapp"), name: parsed.data.name };
   } catch (e) {
-    if (!(e instanceof AppError) || e.code !== "duplicates") throw e;
-    const d = (e.details as { duplicates: Awaited<ReturnType<typeof findDuplicates>> }).duplicates[0]!;
-    return t.ask(`You may already have this person: ${d.name}${d.company ? `, ${d.company}` : ""}. ${d.reason}.`, [{ id: `update:${scanId}:${d.id}`, title: "Update existing" }, { id: `new:${scanId}`, title: "Save as new" }]);
+    if (!(e instanceof AppError)) throw e;
+    return e.code === "duplicates" ? { same: (e.details as { duplicates: Same[] }).duplicates[0]! } : { problem: e.message };
   }
 }
 
 /** Leaves out values that would block a save, since the person already saw them flagged. */
-const clean = (d: ReturnType<typeof draftFrom>) => ({ ...d, phones: d.phones.filter((x) => x.replace(/\D/g, "").length >= 5), leadStatus: "NEW" });
+const clean = (d: ReturnType<typeof draftFrom>) => ({ ...d, website: d.website && normalizeWebsite(d.website), phones: d.phones.filter((x) => x.replace(/\D/g, "").length >= 5).slice(0, 10), emails: d.emails.filter(normalizeEmail).slice(0, 10), leadStatus: "NEW" });
 
 const FIELD = /^\s*(name|company|title|designation|phone|mobile|email|website|address|city|state|country)\s*[:=]\s*(.+)$/i;
 
 async function correct(t: Turn, lines: RegExpExecArray[]) {
   const { p, state } = t;
   const scan = state.scanId ? await db.cardScan.findFirst({ where: { id: state.scanId, organisationId: p.orgId, status: "NEEDS_REVIEW" } }) : null;
-  if (!scan) return false;
+  if (!scan) return correctSaved(t, lines);
   const e = structuredClone(scan.extraction) as unknown as Extraction;
   for (const [, rawKey, rawValue] of lines) {
     const value = rawValue!.trim();
@@ -277,6 +311,36 @@ async function correct(t: Turn, lines: RegExpExecArray[]) {
   await db.cardScan.update({ where: { id: scan.id }, data: { extraction: next } });
   await t.ask(summary(next, scan.note), reviewButtons(scan.id, Boolean(next.fields.name), Boolean(scan.backId)));
   return true;
+}
+
+/** The same corrections for a card that is already a contact. */
+async function correctSaved(t: Turn, lines: RegExpExecArray[]) {
+  const { p } = t;
+  const c = await currentContact(t);
+  if (!c) return false;
+  const list = (kind: "PHONE" | "EMAIL", v: string) => [v, ...c.methods.filter((m) => m.kind === kind).slice(1).map((m) => m.value)];
+  const patch: Record<string, unknown> = {};
+  for (const [, rawKey, rawValue] of lines) {
+    const k = rawKey!.toLowerCase();
+    const v = rawValue!.trim();
+    if (k === "phone" || k === "mobile") patch.phones = list("PHONE", v);
+    else if (k === "email") patch.emails = list("EMAIL", v);
+    else patch[{ designation: "title", state: "region" }[k] ?? k] = v;
+  }
+  const ok = contactPatch.safeParse(patch);
+  if (!ok.success) {
+    await t.say(ok.error.issues[0]?.message ?? "I cannot use that value.");
+    return true;
+  }
+  await updateContact({ orgId: p.orgId, userId: p.userId, country: p.country }, c.id, ok.data, "whatsapp");
+  await t.say(`Corrected ${lines.map((l) => l[1]!.toLowerCase()).join(", ")} for ${ok.data.name ?? c.name}.`);
+  return true;
+}
+
+/** The contact being talked about: named last, or made from the last card. */
+async function currentContact({ p, state }: Turn) {
+  const id = state.contactId ?? (state.scanId ? (await db.cardScan.findFirst({ where: { id: state.scanId, organisationId: p.orgId, status: "SAVED" }, select: { contactId: true } }))?.contactId : null);
+  return id ? db.contact.findFirst({ where: { id, organisationId: p.orgId, archivedAt: null }, include: contactInclude }) : null;
 }
 
 async function words(t: Turn, raw: string) {
@@ -326,10 +390,8 @@ async function words(t: Turn, raw: string) {
 /** Applies an action to the record being discussed. With none, or more than one, it asks instead of guessing. */
 async function onCurrent(t: Turn, action: Action) {
   const { p, state } = t;
-  if (state.contactId) {
-    const c = await db.contact.findFirst({ where: { id: state.contactId, organisationId: p.orgId, archivedAt: null } });
-    if (c) return act(t, action, c.id, c.name);
-  }
+  const c = await currentContact(t);
+  if (c) return act(t, action, c.id, c.name);
   if (state.scanId) {
     const waiting = await db.cardScan.findMany({ where: { organisationId: p.orgId, createdById: p.userId, source: "whatsapp", status: { in: ["QUEUED", "PROCESSING", "NEEDS_REVIEW"] }, createdAt: { gt: new Date(Date.now() - FRESH_MS) } } });
     if (waiting.length > 1 && !(waiting.some((s) => s.id === state.scanId) && action.type === "assign")) {
@@ -377,7 +439,7 @@ async function reminder(t: Turn, text: string) {
   const r = parseReminder(text, p.zone);
   if (!r.title) return t.say("What should I remind you about? For example: remind me to call Priya on Friday at 4 pm");
   if (!r.dueAt) return t.say("When? Send it again with a day and time, for example: remind me to call Priya on Friday at 4 pm");
-  const contactId = await contactIn(p.orgId, r.title, state.contactId);
+  const contactId = await contactIn(p.orgId, r.title, (await currentContact(t))?.id);
   const key = `wa:${m.providerId}`;
   if (!r.unclear.length) return remind(t, r.title, r.dueAt, contactId, key);
   state.pending = { kind: "when", title: r.title, contactId, options: r.options.map((o) => o.toISOString()), key };

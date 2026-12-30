@@ -43,7 +43,7 @@ describe("the company's own apps and email", () => {
     expect((await put("microsoft", { ...microsoft, clientSecret: microsoft.clientId })).body.error.message).toContain("Copy its Value");
     expect((await put("meta", { ...meta, appSecret: "nope" })).body.error.message).toContain("Meta does not accept");
     expect((await put("mail", { ...mail, password: "wrong" })).body.error.message).toContain("refused this address");
-    expect((await pg.query('SELECT id FROM "PlatformApp"')).rows).toEqual([]);
+    expect((await pg.query('SELECT id FROM "PlatformApp" WHERE id IN (\'google\', \'microsoft\', \'meta\', \'mail\')')).rows).toEqual([]);
     expect((await admin.ok("GET", "platform/apps")).data).toMatchObject({ google: { from: "env" }, meta: { from: "env" }, mail: null });
   });
 

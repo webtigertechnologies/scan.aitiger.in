@@ -13,6 +13,7 @@ const line = (max: number) => z.string().trim().max(max, `Use at most ${max} cha
 export const prefsInput = z.object({
   bothSides: z.boolean(),
   duplicates: z.boolean(),
+  autoSave: z.boolean(),
   event: z.object({ name: line(200), until: z.preprocess((v) => v || null, z.iso.date("Choose a date.").nullable()) }).nullable().transform((e) => (e?.name ? e : null)),
   nameFormat: z.enum(keys(NAME_FORMATS)),
   nameCase: z.enum(keys(NAME_CASES)),

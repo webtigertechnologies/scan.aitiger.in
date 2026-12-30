@@ -57,7 +57,8 @@ export default async function Page({ searchParams }: PageProps<"/inbox">) {
 const REPLACED: Record<string, string> = { location: "Location", contacts: "Contact card", reaction: "Reaction", sticker: "Sticker", unsupported: "A message type WhatsApp does not share with businesses" };
 async function Thread({ c, id, connected, back }: { c: PageCtx; id: string; connected: boolean; back: string }) {
   const t = await db.whatsAppConversation.findFirst({ where: { id, organisationId: c.orgId, isAssistant: false }, include: { contact: { include: { addresses: true } }, asset: { include: { connection: true } } } });
-  if (!t) return <div className="thread"><Empty>This conversation was not found.</Empty></div>;
+  // Only the assistant's chats run on the shared number, and those are not shown here.
+  if (!t?.asset) return <div className="thread"><Empty>This conversation was not found.</Empty></div>;
   const [inbound, outbound, notes, events, team, names, templates, stopped, optedIn] = await Promise.all([
     db.inboundMessage.findMany({ where: { conversationId: id }, orderBy: { sentAt: "desc" }, take: 100 }),
     db.outboundMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: "desc" }, take: 100 }),

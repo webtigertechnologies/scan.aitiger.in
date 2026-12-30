@@ -8,6 +8,7 @@ import { readUpload } from "../../services/files";
 import { autoInput, connectSmtp, disconnectMailbox, finishMicrosoft, gmailUrl, mailboxInput, microsoftState, optOut, saveAuto, sendTest } from "../../services/mailbox";
 import { frameInput, prefsInput, saveFrame, saveFrameImage, savePrefs } from "../../services/prefs";
 import { answerSupport, askSupport, setAi } from "../../services/support";
+import { chooseWorkspace, linkCode, unlink } from "../../services/whatsapp/shared";
 import { api, open, platform } from "../router";
 
 // These belong to the person, not to the workspace's data, so every role may change its own.
@@ -19,6 +20,11 @@ api.post("me/frame/image", { ...OWN, rawBody: true, limit: 20 }, async ({ ctx, r
   if (!file) throw badRequest("Choose a picture.");
   return saveFrameImage(ctx, file);
 });
+
+// Where cards sent to the company's WhatsApp number are saved.
+api.put("me/card-inbox", { ...OWN, body: z.object({ organisationId: z.string().max(60) }) }, ({ ctx, body }) => chooseWorkspace(ctx, body.organisationId));
+api.post("me/card-inbox/link", { ...OWN, limit: 5 }, ({ ctx }) => linkCode(ctx));
+api.del("me/card-inbox/link", OWN, ({ ctx }) => unlink(ctx));
 
 // Checking a password at another company's server is slow and can be abused, so it is limited.
 api.post("mailbox", { limit: 8, body: mailboxInput }, ({ ctx, body }) => connectSmtp(ctx, body));

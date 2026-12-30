@@ -2,6 +2,7 @@ import Link from "next/link";
 import { QuickTask, TaskDone } from "@/components/tasks";
 import { Badge, Card, Empty, Head } from "@/components/ui";
 import { ago, dayStart } from "@/lib/when";
+import { cardNumber } from "@/server/apps";
 import { db } from "@/server/db";
 import { pageCtx } from "@/server/page";
 import { nameMap } from "@/server/services/accounts";
@@ -12,7 +13,7 @@ export default async function Page() {
   const o = { organisationId: c.orgId };
   const open = { ...o, status: { in: ["OPEN" as const, "IN_PROGRESS" as const] } };
   const week = ago(7);
-  const [due, overdue, fresh, leads, activity, scans, failedSync, failedMsg, conn, anyContact, names] = await Promise.all([
+  const [due, overdue, fresh, leads, activity, scans, failedSync, failedMsg, conn, anyContact, names, wa] = await Promise.all([
     db.task.findMany({ where: { ...open, ownerId: c.userId, dueAt: { lt: dayStart(c.user.timezone, 1) } }, include: { contact: { select: { id: true, name: true } } }, orderBy: { dueAt: "asc" }, take: 12 }),
     db.task.count({ where: { ...open, dueAt: { lt: new Date() } } }),
     db.contact.findMany({ where: { ...o, archivedAt: null, createdAt: { gt: week } }, orderBy: { createdAt: "desc" }, take: 6 }),
@@ -24,6 +25,7 @@ export default async function Page() {
     db.whatsAppConnection.findFirst({ where: { ...o, status: { not: "DISCONNECTED" } }, orderBy: { createdAt: "desc" } }),
     db.contact.count({ where: o }),
     nameMap(c.orgId),
+    cardNumber(),
   ]);
   const n = (s: string) => leads.find((l) => l.leadStatus === s)?._count ?? 0;
   const review = scans.find((s) => s.status === "NEEDS_REVIEW")?._count ?? 0;
@@ -42,6 +44,7 @@ export default async function Page() {
         {c.can("MEMBER") && <><Link className="btn primary" href="/scans">Scan a card</Link><Link className="btn" href="/contacts/new">Add a contact</Link></>}
       </Head>
       {!anyContact && <div className="note">Start with one card. Upload a photo, check what was read, and save your first contact.</div>}
+      {wa && c.can("MEMBER") && <div className="note row between"><span>Send a photo of a visiting card on WhatsApp to <strong className="num">{wa.displayNumber}</strong> and it is saved here.</span><Link className="btn sm" href="/settings/whatsapp-cards">Cards from WhatsApp</Link></div>}
       <div className="stats">
         <Link className={`stat ${overdue ? "hot" : ""}`} href="/tasks?due=overdue"><b className="num">{overdue}</b><span>Overdue in the workspace</span></Link>
         <Link className="stat" href="/contacts?status=HOT"><b className="num">{n("HOT")}</b><span>Hot leads</span></Link>

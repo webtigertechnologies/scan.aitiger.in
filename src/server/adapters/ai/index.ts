@@ -4,7 +4,9 @@ import { z } from "zod";
 import { combine, type Extraction, type Field, finish, LOW_CONFIDENCE, parseCard, type Side, SINGLE_FIELDS } from "@/lib/card-parse";
 import { env } from "../../env";
 import { notConfigured, PermanentError } from "../../errors";
-import { localOcr, ocr, prepareImage } from "./ocr";
+import { noteApp, visionApp } from "../../apps";
+import { log } from "../../logger";
+import { azureVision, localOcr, ocr, prepareImage, VisionError } from "./ocr";
 
 type CardImages = { front: Buffer; back?: Buffer | null };
 export type CardResult = { extraction: Extraction; rawText: string; provider: string };
@@ -76,8 +78,27 @@ async function patternCard(img: CardImages, reader = ocr()): Promise<CardResult>
   return { extraction, rawText: [...front, ...(back ?? [])].map((l) => l.text).join("\n"), provider: reader.name };
 }
 
-/** With `outside` false the photo never leaves this server, whatever services are set up. */
-export const extractCard = (img: CardImages, outside = true): Promise<CardResult> => (!outside ? patternCard(img, localOcr) : aiConfigured() ? claudeCard(img) : patternCard(img));
+/**
+ * With `outside` false the photo never leaves this server, whatever services
+ * are set up. Azure Vision, once an administrator has entered it, reads every
+ * other card. A problem with it is shown to the administrator, and the card is
+ * read here instead, so nobody's card is lost.
+ */
+export async function extractCard(img: CardImages, outside = true, lastAttempt = true): Promise<CardResult> {
+  if (!outside) return patternCard(img, localOcr);
+  const azure = await visionApp();
+  if (!azure) return aiConfigured() ? claudeCard(img) : patternCard(img);
+  try {
+    const r = await patternCard(img, azureVision(azure));
+    await noteApp("vision", null);
+    return r;
+  } catch (e) {
+    if (!(e instanceof VisionError) || (e.transient && !lastAttempt)) throw e;
+    log.warn({ err: e }, "Azure Vision failed, reading the card on this server");
+    await noteApp("vision", e.refused ? `Azure refused the key: ${e.message}` : e.message);
+    return patternCard(img, localOcr);
+  }
+}
 
 const TRANSLATED = ["name", "company", "title", "address", "city", "region", "country"] as const;
 const translationSchema = z.object({ language: z.string(), fields: z.array(z.object({ key: z.enum(TRANSLATED), english: z.string() })) });

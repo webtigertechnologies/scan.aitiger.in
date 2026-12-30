@@ -1,7 +1,7 @@
 import { Badge, Card } from "@/components/ui";
 import { aiConfigured, transcriptionConfigured } from "@/server/adapters/ai";
 import { mapsConfigured } from "@/server/adapters/maps";
-import { googleConfigured, mailApp, metaConfigured, microsoftConfigured } from "@/server/apps";
+import { cardNumber, googleConfigured, mailApp, metaConfigured, microsoftConfigured, visionApp } from "@/server/apps";
 import { env } from "@/server/env";
 import { pageCtx } from "@/server/page";
 import { SubPage } from "@/components/settings";
@@ -9,9 +9,10 @@ import { SubPage } from "@/components/settings";
 export const metadata = { title: "Services on this server" };
 export default async function Page() {
   await pageCtx();
-  const [meta, google, microsoft, mail] = await Promise.all([metaConfigured(), googleConfigured(), microsoftConfigured(), mailApp()]);
+  const [meta, google, microsoft, mail, vision, cards] = await Promise.all([metaConfigured(), googleConfigured(), microsoftConfigured(), mailApp(), visionApp(), cardNumber()]);
   const services: [string, boolean, string, string][] = [
-    ["Card reading", true, env().OCR_PROVIDER === "google_vision" ? "Google Vision reads the text" : "Runs on this server, no outside service", ""],
+    ["Card reading", true, vision ? "Microsoft Azure Vision reads the text" : env().OCR_PROVIDER === "google_vision" ? "Google Vision reads the text" : "Runs on this server, no outside service", ""],
+    ["Cards from WhatsApp", Boolean(cards), `Send card photos to ${cards?.displayNumber}`, "Off. Cards cannot be sent on WhatsApp yet."],
     ["AI extraction, translation and summaries", aiConfigured(), `Anthropic, ${env().AI_MODEL}`, "Off. Cards are parsed with built-in rules, and meeting summaries are typed by hand."],
     ["Voice notes and transcripts", transcriptionConfigured(), "Set up", "Off. Voice notes are stored but not turned into text."],
     ["WhatsApp sign-up through Meta", meta, "Set up", "Off. Business numbers cannot be connected yet."],

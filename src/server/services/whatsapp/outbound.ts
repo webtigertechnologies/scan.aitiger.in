@@ -10,13 +10,26 @@ import { withinLimit } from "../../redis";
 import { contactVars, getContact } from "../contacts";
 import { getFile, readFileData } from "../files";
 import { meter } from "../usage";
+import { cardNumber } from "../../apps";
 import { noteTokenFailure, tokenOf } from "./connection";
+import { noteCardNumber, proofOf } from "./shared";
 
 export const WINDOW_MS = 24 * 3600_000;
 export const windowOpen = (lastInboundAt: Date | null) => Boolean(lastInboundAt && Date.now() - lastInboundAt.getTime() < WINDOW_MS);
 
 const convoInclude = { asset: { include: { connection: true } } } satisfies Prisma.WhatsAppConversationInclude;
 type Convo = Prisma.WhatsAppConversationGetPayload<{ include: typeof convoInclude }>;
+
+/** The number a thread runs on and the access to it: the workspace's own, or the company's card number. */
+export async function lineOf(c: Pick<Convo, "asset">) {
+  if (c.asset) {
+    const { connection, phoneNumberId } = c.asset;
+    return { phone: phoneNumberId, wabaId: connection.wabaId, token: tokenOf(connection), proof: undefined, failed: (e: unknown) => noteTokenFailure(connection.id, e) };
+  }
+  const n = await cardNumber();
+  if (!n) throw new AppError(409, "not_connected", "The WhatsApp number for cards is not connected.");
+  return { phone: n.phoneNumberId, wabaId: n.wabaId, token: n.token, proof: await proofOf(n), failed: async (e: unknown) => { if (e instanceof MetaError && e.tokenInvalid) await noteCardNumber("Meta no longer accepts the access token. Enter a new one."); } };
+}
 
 export async function getConversation(orgId: string, id: string): Promise<Convo> {
   const c = await db.whatsAppConversation.findFirst({ where: { id, organisationId: orgId }, include: convoInclude });
@@ -57,9 +70,10 @@ export async function hasOptIn(contactId: string | null) {
 
 /** Business-initiated messages need opt-in, and nobody who opted out gets one. A reply to someone who just wrote does not. */
 async function assertMayMessage(orgId: string, c: Convo, isTemplate: boolean) {
-  if (c.asset.connection.status === "RESTRICTED" && isTemplate) throw conflict(`Meta has restricted this account. ${c.asset.connection.statusReason ?? ""}`.trim());
-  tokenOf(c.asset.connection);
-  if (c.asset.connection.status === "ACTION_NEEDED" || c.asset.connection.status === "PENDING" || !c.asset.registeredAt) throw conflict(`WhatsApp needs attention before you can send. ${c.asset.connection.statusReason ?? ""}`.trim());
+  await lineOf(c); // refuses when the number is not connected
+  if (!c.asset && isTemplate) throw conflict("Templates are sent from your own WhatsApp Business number, not from the shared card number.");
+  if (c.asset?.connection.status === "RESTRICTED" && isTemplate) throw conflict(`Meta has restricted this account. ${c.asset.connection.statusReason ?? ""}`.trim());
+  if (c.asset && (c.asset.connection.status === "ACTION_NEEDED" || c.asset.connection.status === "PENDING" || !c.asset.registeredAt)) throw conflict(`WhatsApp needs attention before you can send. ${c.asset.connection.statusReason ?? ""}`.trim());
   if (isTemplate) {
     if (await isSuppressed(orgId, c)) throw conflict("This person opted out of WhatsApp messages.");
     if (!windowOpen(c.lastInboundAt) && !c.isAssistant && !(await hasOptIn(c.contactId))) throw conflict("Record this contact's WhatsApp opt-in before sending a template.");
@@ -74,7 +88,8 @@ async function queueMessage(a: Actor, m: NewMessage) {
   const key = { organisationId_idempotencyKey: { organisationId: a.orgId, idempotencyKey: m.idempotencyKey } };
   const old = await db.outboundMessage.findUnique({ where: key });
   if (old) return old;
-  await meter(a.orgId, "messages");
+  // The company pays for its own card number, so answers there do not use up a customer's plan.
+  if (await db.whatsAppConversation.count({ where: { id: m.conversationId, sharedKey: null } })) await meter(a.orgId, "messages");
   let row;
   try {
     row = await db.outboundMessage.create({ data: { ...m, organisationId: a.orgId, sentById: a.userId } });
@@ -137,7 +152,7 @@ export async function sendTemplate(a: Actor, i: { conversationId: string; templa
   const c = await getConversation(a.orgId, i.conversationId);
   await assertMayMessage(a.orgId, c, true);
   const p = await prepareTemplate(a.orgId, i.templateId, i.mapping, c.contactId, i.senderName);
-  if (p.template.connectionId !== c.asset.connectionId) throw badRequest("This template belongs to a different WhatsApp Business Account than the sending number.");
+  if (p.template.connectionId !== c.asset?.connectionId) throw badRequest("This template belongs to a different WhatsApp Business Account than the sending number.");
   if (p.template.status !== "APPROVED") throw conflict(`Meta reports this template as ${p.template.status.toLowerCase()}. Only approved templates can be sent.`);
   if (p.unsupported) throw badRequest(p.unsupported);
   if (p.missing.length) throw badRequest(`Fill in: ${p.missing.map((s) => s.label).join(", ")}.`);
@@ -182,8 +197,7 @@ export async function deliver(id: string, lastAttempt: boolean) {
     await finish("FAILED", e.code, e.message);
     return;
   }
-  const token = tokenOf(c.asset.connection);
-  const phone = c.asset.phoneNumberId;
+  const { token, phone, wabaId, proof, failed } = await lineOf(c);
   let sending = false;
   try {
     // Meta allows about one message every six seconds to the same person, with short bursts.
@@ -191,7 +205,7 @@ export async function deliver(id: string, lastAttempt: boolean) {
     const payload = structuredClone(m.payload) as Record<string, unknown>;
     if (m.attachmentId) {
       const f = await getFile(m.organisationId, m.attachmentId);
-      const up = await graph.uploadMedia(phone, token, { data: await readFileData(f), mime: f.mimeType, name: f.fileName });
+      const up = await graph.uploadMedia(phone, token, { data: await readFileData(f), mime: f.mimeType, name: f.fileName }, proof);
       if (m.kind === "template") {
         const header = (payload.template as { components: { type: string; parameters: Record<string, { id?: string; filename?: string }>[] }[] }).components.find((x) => x.type === "header");
         for (const p of header?.parameters ?? []) for (const k of ["image", "video", "document"]) if (p[k]) p[k] = { id: up.id, ...(k === "document" ? { filename: f.fileName } : {}) };
@@ -201,17 +215,17 @@ export async function deliver(id: string, lastAttempt: boolean) {
     const r = await graph.send(phone, token, {
       recipient_type: "individual",
       ...(c.waId ? { to: c.waId } : { recipient: c.bsuid }),
-      messaging_account_id: c.asset.connection.wabaId,
+      messaging_account_id: wabaId,
       // Comes back on every status webhook, so an uncertain send can still be matched.
       biz_opaque_callback_data: m.id,
       ...payload,
-    });
+    }, proof);
     const providerId = r.messages[0]!.id;
     await db.outboundMessage.update({ where: { id }, data: { providerId, sentAt: new Date() } });
     // A status webhook may already have moved this on, so only SENDING becomes SENT.
     await finish("SENT");
   } catch (e) {
-    await noteTokenFailure(c.asset.connectionId, e);
+    await failed(e);
     if (e instanceof MetaError) {
       const code = e.code ? String(e.code) : null;
       if (sending && e.uncertain) {
@@ -247,9 +261,10 @@ export async function retryMessage(a: Actor, id: string, confirmUnknown: boolean
 const RANK: Record<string, number> = { QUEUED: 0, SENDING: 0, UNKNOWN: 0, SENT: 1, DELIVERED: 2, READ: 3 };
 type StatusEvent = { id: string; status: string; timestamp?: string; recipient_id?: string; recipient_user_id?: string; biz_opaque_callback_data?: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] };
 
-export async function applyStatus(orgId: string, assetId: string, s: StatusEvent) {
+/** Without a `line` the report is about the company's card number. */
+export async function applyStatus(line: { orgId: string; assetId: string } | null, s: StatusEvent) {
   const m = await db.outboundMessage.findFirst({
-    where: { organisationId: orgId, conversation: { assetId }, OR: [{ providerId: s.id }, ...(s.biz_opaque_callback_data ? [{ id: s.biz_opaque_callback_data, providerId: null }] : [])] },
+    where: { ...(line ? { organisationId: line.orgId, conversation: { assetId: line.assetId } } : { conversation: { sharedKey: { not: null } } }), OR: [{ providerId: s.id }, ...(s.biz_opaque_callback_data ? [{ id: s.biz_opaque_callback_data, providerId: null }] : [])] },
   });
   if (!m) return;
   const at = s.timestamp ? new Date(Number(s.timestamp) * 1000) : new Date();

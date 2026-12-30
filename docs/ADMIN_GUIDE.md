@@ -104,7 +104,7 @@ Then sign in at `/admin` with the email and password. An administrator cannot si
 | **Overview** | Totals, WhatsApp connection states, which services have settings, and waiting or failed background work |
 | **Workspaces** | Find a customer by workspace, person, mobile number or email. See its people, use, plan and connection states. Change its plan, suspend it or reactivate it, or send it an invoice, payment message or notice from the company email. |
 | **People** | Find an account, or sign it out everywhere |
-| **Settings** | The company's Meta, Google and Microsoft apps, the company email, and the WhatsApp number that sends sign-in codes. Steps: [INTEGRATIONS.md](INTEGRATIONS.md). |
+| **Settings** | The WhatsApp number for cards with its webhook, Azure Vision, the company's Meta, Google and Microsoft apps, the company email, and the WhatsApp number that sends sign-in codes. Steps: [INTEGRATIONS.md](INTEGRATIONS.md). |
 | **Support** | Questions people sent from **Settings > Chat with support**. Your answer appears there and as an alert. The chat stays closed until the server has at least one administrator. |
 | **Plans** | Limits on people, card scans and WhatsApp messages. The default plan also applies to workspaces without a plan of their own. |
 | **Admin log** | Every change made here or with the command above. It stays after a workspace is deleted. |

@@ -4,7 +4,8 @@ import { VARIABLES, type VarName } from "@/lib/variables";
 import { activity, audit } from "../../audit";
 import { hashToken, safeEqual, sixDigits, verifyMetaSignature } from "../../crypto";
 import { db, type Prisma } from "../../db";
-import { metaApp } from "../../apps";
+import { webhookSecrets, webhookToken } from "../../apps";
+import { redis } from "../../redis";
 import { AppError, badRequest, notFound } from "../../errors";
 import { log } from "../../logger";
 import { assertMember } from "../../services/accounts";
@@ -19,17 +20,19 @@ import { api, open, pageOf, paging } from "../router";
 
 open.get("webhooks/meta", {}, async ({ req }) => {
   const q = new URL(req.url).searchParams;
-  const token = (await metaApp())?.verifyToken;
-  if (q.get("hub.mode") !== "subscribe" || !token || !safeEqual(q.get("hub.verify_token") ?? "", token)) throw new AppError(403, "forbidden", "Verification failed.");
+  const token = await webhookToken();
+  if (q.get("hub.mode") !== "subscribe" || !safeEqual(q.get("hub.verify_token") ?? "", token)) throw new AppError(403, "forbidden", "Verification failed.");
+  await redis().set("webhook:confirmed", Date.now()).catch(() => undefined);
   return new Response(q.get("hub.challenge") ?? "", { headers: { "content-type": "text/plain" } });
 });
 open.post("webhooks/meta", { external: true, rawBody: true }, async ({ req }) => {
-  const secret = (await metaApp())?.appSecret;
-  if (!secret) throw new AppError(503, "not_configured", "Meta is not set up on this server.");
+  const secrets = await webhookSecrets();
+  if (!secrets.length) throw new AppError(503, "not_configured", "Meta is not set up on this server.");
   if (Number(req.headers.get("content-length") ?? 0) > 5_000_000) throw new AppError(413, "too_large", "Too large.");
   // The signature covers the exact bytes received, so check it before any parsing.
   const raw = Buffer.from(await req.arrayBuffer());
-  if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), secret)) {
+  if (!secrets.some((s) => verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), s))) {
+    await redis().set("webhook:refused", Date.now(), "EX", 7 * 86_400).catch(() => undefined);
     log.warn({ bytes: raw.length }, "webhook with a bad signature was refused");
     throw new AppError(401, "bad_signature", "Signature check failed.");
   }
@@ -72,7 +75,7 @@ api.del("whatsapp/link", {}, async ({ ctx }) => {
   const l = await db.memberPhoneLink.findUnique({ where: { organisationId_userId: { organisationId: ctx.orgId, userId: ctx.userId } } });
   if (!l) return;
   await db.memberPhoneLink.delete({ where: { id: l.id } });
-  await db.whatsAppConversation.updateMany({ where: { organisationId: ctx.orgId, OR: [{ waId: l.waId ?? "-" }, { bsuid: l.bsuid ?? "-" }] }, data: { isAssistant: false } });
+  await db.whatsAppConversation.updateMany({ where: { organisationId: ctx.orgId, assetId: { not: null }, OR: [{ waId: l.waId ?? "-" }, { bsuid: l.bsuid ?? "-" }] }, data: { isAssistant: false } });
 });
 
 // ───────── Templates ─────────
@@ -93,7 +96,7 @@ api.post("whatsapp/templates/:id/preview", { role: "VIEWER", body: z.object({ ma
 /** Sends a template to the person's own linked WhatsApp, to see how it looks on a phone. */
 api.post("whatsapp/templates/:id/test", { role: "MANAGER", limit: 10, body: z.object({ mapping, key: z.string().min(8).max(100) }) }, async ({ ctx, params, body }) => {
   const link = await db.memberPhoneLink.findFirst({ where: { organisationId: ctx.orgId, userId: ctx.userId, verifiedAt: { not: null } } });
-  const c = link && (await db.whatsAppConversation.findFirst({ where: { organisationId: ctx.orgId, isAssistant: true, OR: [{ waId: link.waId ?? "-" }, { bsuid: link.bsuid ?? "-" }] }, orderBy: { lastInboundAt: "desc" } }));
+  const c = link && (await db.whatsAppConversation.findFirst({ where: { organisationId: ctx.orgId, assetId: { not: null }, isAssistant: true, OR: [{ waId: link.waId ?? "-" }, { bsuid: link.bsuid ?? "-" }] }, orderBy: { lastInboundAt: "desc" } }));
   if (!c) throw badRequest("Link your own WhatsApp in Settings first. Tests go only to your own number.");
   const m = await sendTemplate(ctx, { conversationId: c.id, templateId: params.id!, mapping: body.mapping, idempotencyKey: `test:${body.key}`, senderName: ctx.user.name });
   return { id: m.id };

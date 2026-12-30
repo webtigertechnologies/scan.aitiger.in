@@ -3,7 +3,7 @@ import { ActionButton, Copy } from "./client";
 import { Badge, Card, Head, Tabs } from "./ui";
 import { adminPath, env } from "@/server/env";
 
-const TABS = { "": "Overview", whatsapp: "WhatsApp Business app", google: "Google", microsoft: "Microsoft", email: "Company email", "sign-in": "Sign-in codes (OTP)" } as const;
+const TABS = { "": "Overview", cards: "Card scanning", whatsapp: "WhatsApp Business app", google: "Google", microsoft: "Microsoft", email: "Company email", "sign-in": "Sign-in codes (OTP)" } as const;
 /** Frame of every tab in Super admin > Settings. */
 export const SettingsTab = ({ at, sub, children }: { at: keyof typeof TABS; sub: string; children: ReactNode }) => (
   <>
@@ -17,12 +17,12 @@ export const CopyLine = ({ text }: { text: string }) => <span className="row"><c
 
 type App = { from: "panel" | "env"; row: { updatedAt: Date; lastError: string | null; lastErrorAt: Date | null } | null } | null;
 /** What is saved now, where it comes from, and a way to remove it. */
-export function AppState({ app, id, title, when, used, children }: { app: App; id: string; title: string; when: (d: Date) => string; used?: string; children?: ReactNode }) {
+export function AppState({ app, id, title, when, used, problem = "The last email could not be sent", children }: { app: App; id: string; title: string; when: (d: Date) => string; used?: string; problem?: string; children?: ReactNode }) {
   if (!app) return null;
   return (
     <Card title={title} action={<Badge s={app.row?.lastError ? "ACTION_NEEDED" : "ACTIVE"} label={app.row?.lastError ? undefined : "In use"} />}>
       <dl className="facts">{children}<dt>Saved</dt><dd>{app.from === "env" ? "In the server's settings file. What you save here is used instead." : app.row && when(app.row.updatedAt)}</dd></dl>
-      {app.row?.lastError && <p className="note bad">The last email could not be sent, {app.row.lastErrorAt && when(app.row.lastErrorAt)}: {app.row.lastError}</p>}
+      {app.row?.lastError && <p className="note bad">{problem}, {app.row.lastErrorAt && when(app.row.lastErrorAt)}: {app.row.lastError}</p>}
       {used && <p className="note warn">{used}</p>}
       {app.from === "panel" && <div><ActionButton className="btn danger" to={`platform/apps/${id}`} method="DELETE" confirm="Erase these settings from the server?">Remove</ActionButton></div>}
     </Card>
