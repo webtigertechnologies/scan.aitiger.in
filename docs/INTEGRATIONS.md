@@ -66,19 +66,38 @@ Under **WhatsApp > Configuration**:
 
 - Callback URL: `https://your-domain/api/v1/webhooks/meta`
 - Verify token: shown in the panel after saving
-- Subscribe to: `messages`, `message_template_status_update`, `message_template_quality_update`, `template_category_update`, `phone_number_quality_update`, `account_update`
+- Subscribe to: `messages`, `message_template_status_update`, `message_template_quality_update`, `template_category_update`, `phone_number_quality_update`, `account_update`, `smb_message_echoes`
 
 Meta calls the address at once, so the app must already be online. Every later call is checked against `X-Hub-Signature-256` using the untouched request body and the app secret. A call with a wrong signature is refused and not stored.
 
 ### 4. Connect a customer
 
-An owner or admin opens **Settings > WhatsApp Business > Connect WhatsApp** and signs in to Meta in its own window. Then the server:
+There are two ways, both under **Settings > WhatsApp Business** and only for owners and admins.
+
+**Login with Facebook** uses your Meta app. An owner or admin opens **Settings > WhatsApp Business > Connect WhatsApp** and signs in to Meta in its own window. Then the server:
 
 1. exchanges Meta's one-time code for that customer's token (the code is valid for about 30 seconds),
 2. asks Meta which permissions and accounts the token really covers,
 3. checks that the phone number belongs to that account, and that no other workspace uses it,
 4. stores the token encrypted for that workspace only,
 5. subscribes the account to webhooks, registers the number and loads the templates.
+
+The person chooses between a new number and the one in their WhatsApp Business app. The second goes on working on the phone, is never registered again, and its replies from the phone appear in the inbox (`smb_message_echoes`). Older chats and phone contacts are not copied. Meta allows that only within 24 hours of connecting, and this app does not ask for it.
+
+**Manual setup** uses the customer's own Meta app and works even while yours is not set up. They enter:
+
+| Field | Where it is |
+| --- | --- |
+| App ID and app secret | Their Meta app, App settings > Basic |
+| WhatsApp Business Account ID | WhatsApp > API setup |
+| Access token | A system user's permanent token with `whatsapp_business_messaging` and `whatsapp_business_management` |
+| Phone number ID | WhatsApp > API setup, or **Fetch from Meta** |
+
+The app checks all of it with Meta before it stores anything. Then they paste the callback URL and the verify token shown on the page into their app under **WhatsApp > Configuration** and subscribe to the same fields as above. Each workspace has its own address, `/api/v1/webhooks/meta/<workspace>`, and events there must be signed with that customer's app secret. They can change only that workspace's own connections. Disconnecting erases the token and the secret here and changes nothing in the customer's Meta app.
+
+### Account status
+
+**Settings > WhatsApp Business** shows what Meta reports: whether the number, the account, the business and the app can send, with Meta's reason and advice if not, all IDs, quality, limits, reviews and business verification. It is loaded on connecting, with **Refresh from Meta**, and when the page is opened after more than 15 minutes. A value that Meta does not give for an account is left out.
 
 | State | Meaning |
 | --- | --- |
@@ -89,7 +108,7 @@ An owner or admin opens **Settings > WhatsApp Business > Connect WhatsApp** and 
 | Restricted | Meta limited the account |
 | Disconnected | Sending has stopped and the stored token is erased |
 
-The customer pays Meta directly for messages and adds a payment method in [WhatsApp Manager](https://business.facebook.com/wa/manage/home/). A number used in the ordinary WhatsApp app has to be removed from that app first.
+The customer pays Meta directly for messages and adds a payment method in [WhatsApp Manager](https://business.facebook.com/wa/manage/home/). A number used in the ordinary WhatsApp app (not WhatsApp Business) has to be removed from that app first.
 
 ### 5. Check that it really works
 

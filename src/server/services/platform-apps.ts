@@ -188,7 +188,7 @@ export async function getApps() {
     db.integrationConnection.count({ where: { provider: { startsWith: "google_" }, status: { not: "DISCONNECTED" } } }),
     db.mailbox.count({ where: { kind: "google" } }),
     db.mailbox.count({ where: { kind: "microsoft" } }),
-    db.whatsAppConnection.count({ where: { status: { not: "DISCONNECTED" } } }),
+    db.whatsAppConnection.count({ where: { appId: null, status: { not: "DISCONNECTED" } } }),
   ]);
   const row = (id: AppKey) => rows.find((r) => r.id === id) ?? null;
   return {

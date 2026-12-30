@@ -649,6 +649,9 @@ model WhatsAppConnection {
   wabaId              String
   businessId          String?
   name                String?
+  /// The customer's own Meta app, for a connection made by hand. Null when they signed in through the company's app.
+  appId               String?
+  appSecretEnc        String?
   status              WaConnectionStatus @default(PENDING)
   statusReason        String?
   /// AES-256-GCM. Null once disconnected.
@@ -659,6 +662,8 @@ model WhatsAppConnection {
   lastWebhookAt       DateTime?
   lastCheckedAt       DateTime?
   templatesSyncedAt   DateTime?
+  /// What Meta last reported about the account, in Meta's own words.
+  details             Json?
   connectedById       String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
@@ -681,6 +686,8 @@ model WhatsAppAsset {
   verifiedName       String?
   qualityRating      String?
   messagingLimit     String?
+  /// What Meta last reported about the number, including whether it can send.
+  details            Json?
   registeredAt       DateTime?
   pinEnc             String?
   isDefault          Boolean                @default(false)
@@ -913,6 +920,9 @@ model SuppressionRecord {
 model WebhookEvent {
   id          String    @id @default(cuid(2))
   provider    String    @default("meta")
+  /// Set when a customer's own Meta app signed the event. It may then change only that workspace's connections of that app.
+  organisationId String?
+  appId       String?
   bodyHash    String    @unique
   payload     Json
   status      String    @default("PENDING")

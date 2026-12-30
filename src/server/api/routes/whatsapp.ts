@@ -10,7 +10,7 @@ import { AppError, badRequest, notFound } from "../../errors";
 import { log } from "../../logger";
 import { assertMember } from "../../services/accounts";
 import { getContact } from "../../services/contacts";
-import { activate, checkHealth, disconnect, finishOnboarding, recordOnboardingExit, startOnboarding } from "../../services/whatsapp/connection";
+import { activate, checkHealth, connectManually, disconnect, findNumbers, finishOnboarding, ownApp, ownWebhook, recordOnboardingExit, startOnboarding } from "../../services/whatsapp/connection";
 import { receiveWebhook } from "../../services/whatsapp/inbound";
 import { conversationFor, getConversation, prepareTemplate, retryMessage, sendMedia, sendTemplate, sendText } from "../../services/whatsapp/outbound";
 import { submitTemplate, syncTemplates, templateInput } from "../../services/whatsapp/templates";
@@ -39,6 +39,28 @@ open.post("webhooks/meta", { external: true, rawBody: true }, async ({ req }) =>
   await receiveWebhook(raw);
 });
 
+/** The address for customers who connect with their own Meta app. Their app secret signs what arrives here. */
+open.get("webhooks/meta/:org", {}, async ({ req, params }) => {
+  const q = new URL(req.url).searchParams;
+  if (q.get("hub.mode") !== "subscribe" || !safeEqual(q.get("hub.verify_token") ?? "", ownWebhook(params.org!).token)) throw new AppError(403, "forbidden", "Verification failed.");
+  await redis().set(`webhook:confirmed:${params.org}`, Date.now()).catch(() => undefined);
+  return new Response(q.get("hub.challenge") ?? "", { headers: { "content-type": "text/plain" } });
+});
+open.post("webhooks/meta/:org", { external: true, rawBody: true }, async ({ req, params }) => {
+  const orgId = params.org!;
+  const conns = await db.whatsAppConnection.findMany({ where: { organisationId: orgId, appSecretEnc: { not: null }, status: { not: "DISCONNECTED" } } });
+  if (!conns.length) throw new AppError(404, "not_found", "Not found.");
+  if (Number(req.headers.get("content-length") ?? 0) > 5_000_000) throw new AppError(413, "too_large", "Too large.");
+  const raw = Buffer.from(await req.arrayBuffer());
+  const app = conns.map((c) => ownApp(c)!).find((x) => verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), x.secret));
+  if (!app) {
+    log.warn({ bytes: raw.length, orgId }, "webhook with a bad signature was refused");
+    throw new AppError(401, "bad_signature", "Signature check failed.");
+  }
+  // The company's own app may be entered by hand too. Its events then count as always, card photos included.
+  await receiveWebhook(raw, (await webhookSecrets()).includes(app.secret) ? null : { orgId, appId: app.id });
+});
+
 // ───────── Connection ─────────
 
 const digits = z.string().regex(/^\d{5,30}$/);
@@ -48,7 +70,16 @@ api.post("whatsapp/onboarding/finish", { role: "ADMIN", limit: 10, body: z.objec
   const c = await finishOnboarding(ctx, body);
   return { id: c.id, status: c.status, statusReason: c.statusReason };
 });
-api.post("whatsapp/connections/:id/activate", { role: "ADMIN", body: z.object({ pin: z.preprocess((v) => v || undefined, z.string().regex(/^\d{6}$/, "The PIN has six digits.").optional()) }) }, async ({ ctx, params, body }) => {
+const id = (what: string) => z.string().trim().regex(/^\d{5,30}$/, `The ${what} is a long number.`);
+const secret = (what: string) => z.string().trim().min(1, `Enter the ${what}.`).max(2000).regex(/^\S+$/, `The ${what} has no spaces.`);
+const pin = z.preprocess((v) => v || undefined, z.string().regex(/^\d{6}$/, "The PIN has six digits.").optional());
+const manual = z.object({ appId: id("app ID"), appSecret: secret("app secret"), wabaId: id("WhatsApp Business Account ID"), token: secret("access token") });
+api.post("whatsapp/manual/numbers", { role: "ADMIN", limit: 10, body: manual }, ({ body }) => findNumbers(body));
+api.post("whatsapp/manual", { role: "ADMIN", limit: 10, body: manual.extend({ phoneNumberId: id("phone number ID"), pin }) }, async ({ ctx, body }) => {
+  const c = await connectManually(ctx, body);
+  return { id: c.id, status: c.status, statusReason: c.statusReason };
+});
+api.post("whatsapp/connections/:id/activate", { role: "ADMIN", body: z.object({ pin }) }, async ({ ctx, params, body }) => {
   const c = await activate(ctx, params.id!, body.pin);
   return { status: c.status, statusReason: c.statusReason };
 });

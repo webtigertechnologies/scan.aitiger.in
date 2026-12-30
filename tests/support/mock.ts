@@ -99,21 +99,33 @@ export function startMock(port: number) {
     if (p === "debug_token") {
       const [, kind, waba] = q.get("input_token")!.split("-");
       const scopes = kind === "noscope" ? ["whatsapp_business_management"] : ["whatsapp_business_management", "whatsapp_business_messaging"];
-      return { body: { data: { app_id: "111222333", is_valid: true, expires_at: 0, scopes, granular_scopes: [{ scope: "whatsapp_business_management", target_ids: [waba] }] } } };
+      return { body: { data: { app_id: kind === "own" ? "999888777" : "111222333", is_valid: true, expires_at: 0, scopes, granular_scopes: [{ scope: "whatsapp_business_management", target_ids: [waba] }] } } };
     }
     if (p === "oauth/revoke") return { body: { success: true } };
+    if (p === "999888777") return token === "999888777|own-app-secret" ? { body: { id: p, name: "Customer's app" } } : err(400, 190, "Error validating client secret.");
     if (p === "111222333") return token === "111222333|test-app-secret" ? { body: { id: p, name: "Test app" } } : err(400, 190, "Error validating client secret.");
     const waba = token?.split("-")[2];
     if (!waba) return err(401, 190, "Invalid OAuth access token.");
     const [id, edge] = p.split("/");
     if (media.has(id!) && !edge) return media.get(id!)!.phone === q.get("phone_number_id") && phoneOf(waba) === media.get(id!)!.phone ? { body: { url: `${base}/media-file/${id}`, mime_type: media.get(id!)!.mime, file_size: media.get(id!)!.data.length } } : err(400, 100, "Media does not belong to this number.");
     if (id !== waba && id !== phoneOf(waba)) return err(400, 100, "Unsupported request. Object does not exist or permission is missing.");
+    // Accounts that start with 15 may not see one of the fields, and Meta then refuses the whole request.
+    const fields = q.get("fields")?.split(",") ?? [];
+    if (!edge && waba.startsWith("15") && fields.includes("throughput")) return err(400, 100, "Tried accessing nonexisting field (throughput)");
+    const only = (all: Json) => ({ body: { id, ...Object.fromEntries(Object.entries(all).filter(([k]) => fields.includes(k))) } });
+    if (!edge && id === phoneOf(waba)) {
+      const blocked = waba.startsWith("16");
+      const sends = (entity_type: string, eid: string) => ({ entity_type, id: eid, can_send_message: "AVAILABLE" });
+      return only({ status: registered.has(waba) ? "CONNECTED" : "PENDING", name_status: "APPROVED", code_verification_status: "VERIFIED", platform_type: "CLOUD_API", throughput: { level: "STANDARD" }, is_on_biz_app: waba.startsWith("14"), is_official_business_account: false,
+        health_status: { can_send_message: blocked ? "BLOCKED" : "AVAILABLE", entities: [sends("PHONE_NUMBER", id), blocked ? { entity_type: "WABA", id: waba, can_send_message: "BLOCKED", errors: [{ error_code: 141006, error_description: "There is an error with the payment method.", possible_solution: "Add a payment method to the account." }] } : sends("WABA", waba), sends("BUSINESS", `9${waba}`), sends("APP", token!.split("-")[1] === "own" ? "999888777" : "111222333")] } });
+    }
+    if (!edge && fields.includes("business_verification_status")) return only({ status: "ACTIVE", country: "IN", currency: "INR", business_verification_status: "verified", account_review_status: "APPROVED", marketing_messages_onboarding_status: "ONBOARDED", is_enabled_for_insights: false });
     if (!edge) return { body: { id: waba, name: `Business ${waba}`, owner_business_info: { id: `9${waba}` } } };
     if (edge === "phone_numbers") return { body: { data: [{ id: phoneOf(waba), display_phone_number: `+1 202-555-${waba.slice(-4)}`, verified_name: `Shop ${waba}`, quality_rating: "GREEN", status: registered.has(waba) ? "CONNECTED" : "PENDING", whatsapp_business_manager_messaging_limit: "TIER_250" }] } };
     if (edge === "subscribed_apps") {
       if (method === "POST") subscribed.add(waba);
       if (method === "DELETE") subscribed.delete(waba);
-      return { body: method === "GET" ? { data: subscribed.has(waba) ? [{ whatsapp_business_api_data: { id: "111222333" } }] : [] } : { success: true } };
+      return { body: method === "GET" ? { data: subscribed.has(waba) ? [{ whatsapp_business_api_data: { id: token!.split("-")[1] === "own" ? "999888777" : "111222333" } }] : [] } : { success: true } };
     }
     if (edge === "register") {
       registered.add(waba);

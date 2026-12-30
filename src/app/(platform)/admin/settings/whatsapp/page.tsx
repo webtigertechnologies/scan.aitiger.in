@@ -26,7 +26,7 @@ export default async function Page() {
           <li>Under Facebook Login for Business, Configurations, make one from the WhatsApp Embedded Signup template. Its ID is the configuration ID.</li>
           <li>Under Facebook Login for Business, Settings, turn on login with the JavaScript SDK. Add this as an allowed domain and as a valid OAuth redirect address:<CopyLine text={`${e.APP_URL}/`} /></li>
           <li>Under WhatsApp, Configuration, enter this callback address:<CopyLine text={e.META_WEBHOOK_CALLBACK_URL ?? `${e.APP_URL}/api/v1/webhooks/meta`} />{m ? <>and this verify token:<CopyLine text={m.verifyToken} /></> : <p className="small soft">The verify token appears here after you save the form above.</p>}</li>
-          <li>There, subscribe to <code>messages</code>, <code>message_template_status_update</code>, <code>message_template_quality_update</code>, <code>template_category_update</code>, <code>phone_number_quality_update</code> and <code>account_update</code>.</li>
+          <li>There, subscribe to <code>messages</code>, <code>message_template_status_update</code>, <code>message_template_quality_update</code>, <code>template_category_update</code>, <code>phone_number_quality_update</code>, <code>account_update</code> and <code>smb_message_echoes</code>. The last one shows replies that a customer writes in the WhatsApp Business app on their phone.</li>
           <li>Until Meta has given your app Advanced Access for <code>whatsapp_business_management</code> and <code>whatsapp_business_messaging</code>, only people with a role in your Meta app can connect.</li>
         </ol>
       </Card>

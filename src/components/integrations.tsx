@@ -1,46 +1,14 @@
 import Link from "next/link";
-import { DisconnectWhatsApp, GoogleConnect, WebhookForm } from "@/components/admin";
+import { GoogleConnect, WebhookForm } from "@/components/admin";
 import { ActionButton, ActionForm, Modal } from "@/components/client";
 import { NotOpen } from "@/components/settings";
-import { Badge, Card, Field, words } from "@/components/ui";
+import { Badge, Card, Field } from "@/components/ui";
 import { PROVIDERS } from "@/server/adapters/google";
 import { WEBHOOK_EVENTS } from "@/server/api/routes/integrations";
 import { db, Prisma } from "@/server/db";
-import { googleConfigured, metaConfigured } from "@/server/apps";
+import { googleConfigured } from "@/server/apps";
 import type { PageCtx } from "@/server/page";
 import { providerName, SHEET_COLUMNS, type SheetConfig } from "@/server/services/integrations";
-
-export async function WhatsApp({ c }: { c: PageCtx }) {
-  const [ready, conns, last] = await Promise.all([
-    metaConfigured(),
-    db.whatsAppConnection.findMany({ where: { organisationId: c.orgId, status: { not: "DISCONNECTED" } }, include: { assets: { orderBy: { createdAt: "asc" } } }, orderBy: { createdAt: "asc" } }),
-    db.whatsAppOnboarding.findFirst({ where: { organisationId: c.orgId }, orderBy: { createdAt: "desc" } }),
-  ]);
-  const admin = c.can("ADMIN");
-  const detail = last?.detail as { error?: string; step?: string } | null;
-  const connect = admin && ready ? <a className={`btn ${conns.length ? "" : "primary"}`} href="/integrations/whatsapp">{conns.length ? "Connect another account" : "Connect WhatsApp"}</a> : null;
-  return (
-    <Card title="WhatsApp Business" action={conns.length ? connect : <Badge s="OFF" label="Not connected" />}>
-      {!conns.length && (
-        <>
-          <p>Connect your own WhatsApp Business number through Meta. Messages then go from this app straight to Meta, with no other company in between.</p>
-          {!ready ? <NotOpen what="Connecting WhatsApp" tab="whatsapp" admin={c.user.isPlatformAdmin} /> : connect ? <div>{connect}</div> : <p className="soft">Ask an administrator to connect it.</p>}
-          {last && ["CANCELLED", "ERROR"].includes(last.status) && <p className="small soft">Last attempt, {c.when(last.createdAt)}: {last.status === "CANCELLED" ? "closed before it was finished" : "failed"}{detail?.error ? `. ${detail.error}` : detail?.step ? ` at ${words(detail.step).toLowerCase()}` : ""}.</p>}
-        </>
-      )}
-      {conns.map((x) => (
-        <div key={x.id} className="stack">
-          <div className="row between"><div><strong>{x.name ?? "WhatsApp Business Account"}</strong> <Badge s={x.status} /><div className="small soft mono">Account {x.wabaId}</div></div>
-            <div className="row">{c.can("MANAGER") && <ActionButton to={`whatsapp/connections/${x.id}/check`} done="Checked.">Check now</ActionButton>}{admin && <Modal className="btn sm danger" label="Disconnect" title="Disconnect WhatsApp"><DisconnectWhatsApp id={x.id} /></Modal>}</div></div>
-          {x.statusReason && <p className="note warn">{x.statusReason}</p>}
-          {admin && x.status !== "CONNECTED" && x.status !== "RESTRICTED" && <ActionForm to={`whatsapp/connections/${x.id}/activate`} submit="Try the remaining steps again" className="row end"><Field label="Two-step PIN" hint="Only if the number already has one."><input name="pin" inputMode="numeric" pattern="\d{6}" maxLength={6} autoComplete="off" /></Field></ActionForm>}
-          <div className="scroll"><table><thead><tr><th>Number</th><th>Display name</th><th>Quality</th><th>Daily limit</th><th>Registered</th><th>Default</th></tr></thead><tbody>{x.assets.map((a) => <tr key={a.id}><td className="num">{a.displayPhoneNumber ?? a.phoneNumberId}</td><td>{a.verifiedName}</td><td>{a.qualityRating ? <Badge s={a.qualityRating} /> : "Not rated"}</td><td>{a.messagingLimit ? words(a.messagingLimit) : "Not reported"}</td><td>{a.registeredAt ? "Yes" : "No"}</td><td>{a.isDefault ? "Yes" : admin ? <ActionButton to={`whatsapp/numbers/${a.id}/default`}>Make default</ActionButton> : "No"}</td></tr>)}</tbody></table></div>
-          <p className="small soft">Webhooks {x.webhookSubscribedAt ? "subscribed" : "not subscribed"}. Last event from Meta: {x.lastWebhookAt ? c.when(x.lastWebhookAt) : "none yet"}. Last checked: {x.lastCheckedAt ? c.when(x.lastCheckedAt) : "never"}.{x.tokenExpiresAt && ` Access expires ${c.day(x.tokenExpiresAt)}.`} Meta bills you directly and needs a payment method in <a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noreferrer">WhatsApp Manager</a>.</p>
-        </div>
-      ))}
-    </Card>
-  );
-}
 
 export async function Google({ c, provider: p }: { c: PageCtx; provider: keyof typeof PROVIDERS }) {
   const r = await db.integrationConnection.findFirst({ where: { organisationId: c.orgId, provider: p, status: { not: "DISCONNECTED" } } });

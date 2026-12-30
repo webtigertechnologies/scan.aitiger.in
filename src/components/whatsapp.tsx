@@ -274,10 +274,15 @@ type FB = { init: (o: object) => void; login: (cb: (r: { authResponse?: { code?:
 declare global { interface Window { FB?: FB; fbAsyncInit?: () => void } }
 type Ids = { wabaId: string; phoneNumberId?: string; businessId?: string };
 
+/** Meta offers a number that is in use in the WhatsApp Business app by default in v5, and only on request in v4. */
+const signupExtras = (version: "v4" | "v5", onPhone: boolean) =>
+  version === "v5" ? { version, ...(onPhone ? {} : { features: [{ name: "whatsapp_business_app_onboarding", enabled: false }] }) } : { setup: {}, ...(onPhone ? { featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" } : {}) };
+
 export function ConnectWhatsApp({ appId, configId, graphVersion, version }: { appId: string; configId: string; graphVersion: string; version: "v4" | "v5" }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<{ busy?: string; error?: string }>({});
+  const [onPhone, setOnPhone] = useState(false);
   const run = useRef<{ state?: Promise<string>; code?: string; ids?: Ids; sent?: boolean }>({});
 
   useEffect(() => {
@@ -338,10 +343,15 @@ export function ConnectWhatsApp({ appId, configId, graphVersion, version }: { ap
       run.current.code = code;
       void finish.current();
       setTimeout(() => { if (!run.current.sent) setState({ error: "Meta did not report which WhatsApp account was chosen. Try again." }); }, 20_000);
-    }, { config_id: configId, response_type: "code", override_default_response_type: true, extras: version === "v5" ? { version: "v5", features: [{ name: "whatsapp_business_app_onboarding", enabled: false }] } : { setup: {} } });
+    }, { config_id: configId, response_type: "code", override_default_response_type: true, extras: signupExtras(version, onPhone) });
   };
   return (
     <div className="stack">
+      <fieldset className="choices" disabled={Boolean(state.busy)}>
+        <legend className="sr">Number</legend>
+        <label className="check"><input type="radio" name="number" checked={!onPhone} onChange={() => setOnPhone(false)} /><span><strong>A new number</strong><br /><span className="small soft">It can receive a call or SMS and is not in use on WhatsApp.</span></span></label>
+        <label className="check"><input type="radio" name="number" checked={onPhone} onChange={() => setOnPhone(true)} /><span><strong>The number in my WhatsApp Business app</strong><br /><span className="small soft">You keep using the app on your phone. New messages appear in both places. Older chats stay on the phone.</span></span></label>
+      </fieldset>
       <div className="row"><button type="button" className="btn fb" disabled={!ready || Boolean(state.busy)} onClick={start}><FacebookMark />{ready ? "Login with Facebook" : state.error ? "Meta is unavailable" : "Loading Meta…"}</button></div>
       {state.busy && <p className="note" role="status">{state.busy}</p>}
       {state.error && <p className="note bad" role="alert">{state.error}</p>}

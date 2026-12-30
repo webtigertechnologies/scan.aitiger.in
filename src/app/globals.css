@@ -145,6 +145,9 @@ body:has(.dpage), .screen { color-scheme: light; color: var(--ink); }
 @media (prefers-reduced-motion: no-preference) { .switch { transition: background .12s; } }
 @media (max-width: 480px) { .setrow { padding: 12px 14px; gap: 10px; } .setrow:has(.segments) { flex-wrap: wrap; } .setrow > .segments { width: 100%; } .segments label { flex: 1; text-align: center; } }
 
+dl.facts.wide { grid-template-columns: minmax(120px, 230px) minmax(0, 1fr); } @media (max-width: 560px) { dl.facts.wide { grid-template-columns: minmax(0, 1fr); gap: 1px; } dl.facts.wide dd { margin-bottom: 10px; } }
+.health { border: 1px solid var(--line); border-radius: 8px; } .health li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 10px 14px; } .health li + li { border-top: 1px solid var(--line); } .health .grow { display: grid; } .health p { flex-basis: 100%; }
+
 /* Sign-in buttons in the colours their owners ask for, the same in light and dark. */
 .btn.brand { background: #fff; border-color: #747775; color: #1f1f1f; } .btn.brand:hover { background: #f2f6fc; border-color: #747775; color: #1f1f1f; } .btn.fb { background: #0866ff; border-color: #0866ff; color: #fff; } .btn.fb:hover { background: #075ce5; color: #fff; }
 .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; } .steps code { overflow-wrap: anywhere; }
