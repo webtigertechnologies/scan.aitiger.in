@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The site's mark (a card with a folded corner), inside the area every launcher shape keeps. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="26" android:translateY="25" android:scaleX="2" android:scaleY="2">
+        <path android:pathData="M3,6h16l6,6v11H3z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M19,6l6,6h-6z" android:fillColor="#F0A02F" />
+        <path android:pathData="M7,14h8M7,18h12" android:strokeColor="#0A5A5C" android:strokeWidth="2" android:strokeLineCap="round" />
+    </group>
+</vector>

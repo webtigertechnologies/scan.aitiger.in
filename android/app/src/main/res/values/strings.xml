@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AITIGER</string>
+    <string name="take_photo">Take a photo</string>
+    <string name="choose_photo">Choose from gallery</string>
+    <string name="add_photo">Add a photo</string>
+    <string name="offline_title">Can\'t reach AITIGER</string>
+    <string name="offline_text">Check your internet connection, then try again.</string>
+    <string name="retry">Try again</string>
+    <string name="no_app">No app on this phone can open that.</string>
+    <string name="saved">Saved in Downloads: %s</string>
+    <string name="download_failed">The file could not be downloaded. Try again.</string>
+    <string name="outside_title">Use a browser for this step</string>
+    <string name="outside_text">This company does not allow signing in from inside an app. Open app.aitiger.in in Chrome or on a computer and connect it there. It will then work here too.</string>
+    <string name="ok">OK</string>
+</resources>
