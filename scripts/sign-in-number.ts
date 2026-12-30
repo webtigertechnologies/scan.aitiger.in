@@ -1,5 +1,6 @@
 // Sets up the number saved under Card scanning for the sign-in codes too, so that nobody has to enter its access token again.
 // Usage: npm run sign-in-number                          shows what Meta allows, changes nothing
+//        npm run sign-in-number -- --text               also shows the wording of the templates for codes
 //        npm run sign-in-number -- --save [template]     saves it. A test code still has to arrive before it can be started in the panel.
 // It never prints the access.
 import { graph } from "../src/server/adapters/meta/graph";
@@ -17,6 +18,7 @@ async function run() {
   const phone = found.phones.find((p) => p.id === card.phoneNumberId);
   console.log(`Number: ${phone ? `${phone.number}, ${phone.name ?? "no name"}, ${phone.ready ? "registered" : "NOT REGISTERED"}` : "not found at Meta"}`);
   for (const t of await graph.templates(card.wabaId, card.token, access.appSecret ?? null)) console.log(`Template: ${t.name} (${t.language}), ${t.category}, ${t.status}${found.templates.some((x) => x.name === t.name && x.language === t.language) ? ", can send codes" : ""}`);
+  if (flag === "--text") for (const t of await graph.templates(card.wabaId, card.token, access.appSecret ?? null)) if (t.category.toUpperCase() === "AUTHENTICATION") console.log(JSON.stringify(t, null, 2));
   if (flag !== "--save") return null;
   const fits = found.templates.filter((t) => !wanted || t.name === wanted);
   if (fits.length !== 1) return fits.length ? "More than one template can send codes. Name one." : "No approved authentication template with one copy-code button.";
