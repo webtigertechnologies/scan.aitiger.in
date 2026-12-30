@@ -11,3 +11,5 @@ test-results
 *.tsbuildinfo
 next-env.d.ts
 backups
+*.rdb
+appendonlydir
