@@ -34,4 +34,4 @@ it("keeps spreadsheet cells from running as formulas", () => {
   expect(safeCell("@SUM(1)")).toBe("'@SUM(1)");
   expect(safeCell("+91 98765 43210")).toBe("+91 98765 43210");
 });
-it("matches CSV headers to fields", () => expect(guessMapping(["Full Name", "Company Name", "Mobile", "E-mail", "Remarks"])).toEqual({ name: 0, company: 1, phones: 2, emails: 3, note: 4 }));
+it("matches CSV headers to fields", () => expect(guessMapping(["Full Name", "Company Name", "Mobile", "E-mail", "Remarks"])).toEqual({ name: 0, company: 1, mobile: 2, emails: 3, note: 4 }));

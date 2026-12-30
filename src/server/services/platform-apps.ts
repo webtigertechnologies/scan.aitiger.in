@@ -1,3 +1,4 @@
+import { splitNumbers } from "@/lib/normalize";
 import { z } from "zod";
 import { BILLING_MAILS, type BillingMail } from "@/lib/billing-mail";
 import { MAIL_PROVIDERS } from "@/lib/mail";
@@ -160,7 +161,8 @@ export async function tryCard(photo: Buffer) {
   });
   const v = (k: keyof typeof r.extraction.fields) => r.extraction.fields[k]?.value ?? "";
   const list = (l: { value: string }[]) => l.map((x) => x.value).join(", ");
-  return { by: r.provider, problem: (await db.platformApp.findUnique({ where: { id: "vision" }, select: { lastError: true } }))?.lastError ?? null, rows: [["Name", v("name")], ["Designation", v("title")], ["Company", v("company")], ["Mobile", list(r.extraction.phones)], ["Email", list(r.extraction.emails)], ["Website", v("website")], ["Address", v("address")], ["City", v("city")], ["State", v("region")]], issues: r.extraction.issues };
+  const numbers = splitNumbers(r.extraction.phones.map((p) => p.value));
+  return { by: r.provider, problem: (await db.platformApp.findUnique({ where: { id: "vision" }, select: { lastError: true } }))?.lastError ?? null, rows: [["Name", v("name")], ["Designation", v("title")], ["Company", v("company")], ["Mobile", numbers.mobile ?? ""], ["Phone", numbers.phones.join(", ")], ["Email", list(r.extraction.emails)], ["Website", v("website")], ["Address", v("address")], ["City", v("city")], ["State", v("region")]], issues: r.extraction.issues };
 }
 
 /** What to enter at Meta, and what Meta has done with it so far. */

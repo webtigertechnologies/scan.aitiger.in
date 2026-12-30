@@ -3,11 +3,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, call, formJson, messageOf } from "./client";
+import { tenDigits, toE164 } from "@/lib/mobile";
 import { Badge, Field } from "./ui";
 
 type Opt = { id: string; name: string };
 type Dup = { id: string; name: string; company: string | null; reason: string };
-export type ContactValues = Partial<Record<"name" | "company" | "title" | "website" | "address" | "city" | "region" | "country" | "industry" | "event" | "note" | "leadStatus" | "ownerId", string | null>> & { phones?: string[]; emails?: string[]; tags?: string[] };
+export type ContactValues = Partial<Record<"name" | "mobile" | "company" | "title" | "website" | "address" | "city" | "region" | "country" | "industry" | "event" | "note" | "leadStatus" | "ownerId", string | null>> & { phones?: string[]; emails?: string[]; tags?: string[] };
 
 /** One form for adding, editing and reviewing a scanned card. */
 export function ContactForm({ mode, id, v = {}, team, low = [], options }: { mode: "new" | "edit" | "scan"; id?: string; v?: ContactValues; team: Opt[]; low?: string[]; options?: { events: string[]; industries: string[] } }) {
@@ -49,7 +50,8 @@ export function ContactForm({ mode, id, v = {}, team, low = [], options }: { mod
         {input("name", "Name", { required: true, autoComplete: "off" })}
         {input("company", "Company")}
         {input("title", "Job title")}
-        <Field label="Phones" hint={low.includes("phones") ? "Hard to read on the card. Please check." : "One per line. The first is the main one."}><textarea name="phones" rows={2} style={{ minHeight: 62 }} inputMode="tel" defaultValue={v.phones?.join("\n")} /></Field>
+        <Field label="Mobile number" hint={low.includes("mobile") ? "Hard to read on the card. Please check." : "Used for WhatsApp. 10 digits, saved as +91 and the number."}><input name="mobile" type="tel" inputMode="tel" autoComplete="off" maxLength={20} placeholder="+919876543210" defaultValue={v.mobile ?? ""} className={low.includes("mobile") ? "low" : undefined} onBlur={(e) => { const ten = tenDigits(e.target.value); if (ten) e.target.value = toE164(ten); }} /></Field>
+        <Field label="Phone numbers" hint={low.includes("phones") ? "Hard to read on the card. Please check." : "Landline or any other number, one per line."}><textarea name="phones" rows={2} style={{ minHeight: 62 }} inputMode="tel" defaultValue={v.phones?.join("\n")} /></Field>
         <Field label="Emails" hint={low.includes("emails") ? "Hard to read on the card. Please check." : "One per line."}><textarea name="emails" rows={2} style={{ minHeight: 62 }} inputMode="email" defaultValue={v.emails?.join("\n")} /></Field>
         {input("website", "Website")}
         {input("address", "Street address")}
@@ -87,7 +89,7 @@ export function ContactForm({ mode, id, v = {}, team, low = [], options }: { mod
   );
 }
 
-export type Row = { id: string; name: string; company: string | null; title: string | null; phone: string | null; email: string | null; city: string | null; event: string | null; status: string; owner: string | null; tags: string[]; added: string };
+export type Row = { id: string; name: string; company: string | null; title: string | null; mobile: string | null; phone: string | null; email: string | null; city: string | null; event: string | null; status: string; owner: string | null; tags: string[]; added: string };
 export function ContactsTable({ rows, team, canEdit, canManage, archived }: { rows: Row[]; team: Opt[]; canEdit: boolean; canManage: boolean; archived: boolean }) {
   const router = useRouter();
   const [picked, setPicked] = useState<string[]>([]);
@@ -120,13 +122,15 @@ export function ContactsTable({ rows, team, canEdit, canManage, archived }: { ro
       {msg && <p className={`note ${msg.bad ? "bad" : "good"}`} role="status">{msg.text}</p>}
       <div className="card flush scroll">
         <table className="cards">
-          <thead><tr>{canEdit && <th><input type="checkbox" aria-label="Select all on this page" checked={on.length === rows.length} onChange={(e) => setPicked(e.target.checked ? shown : [])} /></th>}<th>Name</th><th>Phone and email</th><th>Met at</th><th>City</th><th>Status</th><th>Owner</th><th>Added</th></tr></thead>
+          <thead><tr>{canEdit && <th><input type="checkbox" aria-label="Select all on this page" checked={on.length === rows.length} onChange={(e) => setPicked(e.target.checked ? shown : [])} /></th>}<th>Name</th><th>Mobile</th><th>Phone</th><th>Email</th><th>Met at</th><th>City</th><th>Status</th><th>Owner</th><th>Added</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>
                 {canEdit && <td><input type="checkbox" aria-label={`Select ${r.name}`} checked={on.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...on, r.id] : on.filter((x) => x !== r.id))} /></td>}
                 <td><Link className="strong" href={`/contacts/${r.id}`}>{r.name}</Link><div className="small soft">{[r.title, r.company].filter(Boolean).join(", ")}</div>{r.tags.length > 0 && <div className="row" style={{ gap: 4, marginTop: 3 }}>{r.tags.map((t) => <span key={t} className="tag">#{t}</span>)}</div>}</td>
-                <td className="small">{r.phone && <div className="num">{r.phone}</div>}{r.email && <div style={{ overflowWrap: "anywhere" }}>{r.email}</div>}</td>
+                <td className="small num">{r.mobile && <a href={`tel:${r.mobile}`}>{r.mobile}</a>}</td>
+                <td className="small num">{r.phone}</td>
+                <td className="small" style={{ overflowWrap: "anywhere", minWidth: "12.5em" }}>{r.email}</td>
                 <td>{r.event}</td>
                 <td>{r.city}</td>
                 <td><Badge s={r.status} /></td>

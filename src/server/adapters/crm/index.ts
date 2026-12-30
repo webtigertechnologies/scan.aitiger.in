@@ -5,7 +5,7 @@ import { badRequest } from "../../errors";
 import { GoogleError as ApiError } from "../google";
 
 /** Empty fields are left out, so they never erase what the CRM already has. */
-export type CrmRecord = { first?: string; last: string; company?: string; title?: string; website?: string; email?: string; phone?: string; city?: string; country?: string };
+export type CrmRecord = { first?: string; last: string; company?: string; title?: string; website?: string; email?: string; mobile?: string; phone?: string; city?: string; country?: string };
 export type CrmConfig = { account: string; base: string };
 type Token = { access: string; seconds: number; base: string };
 type Session = { access: string; base: string };
@@ -64,7 +64,7 @@ const hubspot: Crm = {
   },
   token: async (s) => ({ access: s.token!, seconds: 365 * 86400, base: HUB }),
   async save({ access }, r, id) {
-    const properties = filled({ firstname: r.first, lastname: r.last, email: r.email, phone: r.phone, company: r.company, jobtitle: r.title, website: r.website, city: r.city, country: r.country });
+    const properties = filled({ firstname: r.first, lastname: r.last, email: r.email, mobilephone: r.mobile, phone: r.phone, company: r.company, jobtitle: r.title, website: r.website, city: r.city, country: r.country });
     const send = (method: string, path: string) => http("HubSpot", `${HUB}/crm/v3/objects/contacts${path}`, json(method, `Bearer ${access}`, { properties }));
     if (id) {
       const u = await send("PATCH", `/${encodeURIComponent(id)}`);
@@ -110,7 +110,7 @@ const zoho: Crm = {
   },
   token: (s) => zohoToken(s.region!, { client_id: s.clientId!, client_secret: s.clientSecret!, refresh_token: s.refresh!, grant_type: "refresh_token" }),
   async save({ access, base }, r, id) {
-    const lead = filled({ First_Name: r.first, Last_Name: r.last, Company: r.company ?? (id ? undefined : "Not given"), Email: r.email, Phone: r.phone, Designation: r.title, Website: r.website, City: r.city, Country: r.country, Lead_Source: id ? undefined : "AITIGER" });
+    const lead = filled({ First_Name: r.first, Last_Name: r.last, Company: r.company ?? (id ? undefined : "Not given"), Email: r.email, Mobile: r.mobile, Phone: r.phone, Designation: r.title, Website: r.website, City: r.city, Country: r.country, Lead_Source: id ? undefined : "AITIGER" });
     const send = async (method: string, path: string, extra: object = {}) => {
       const x = await http("Zoho", `${base}/crm/v8/Leads${path}`, json(method, `Zoho-oauthtoken ${access}`, { data: [lead], ...extra }));
       const row = x.body?.data?.[0];
@@ -154,7 +154,7 @@ const salesforce: Crm = {
     return { access: String(r.body.access_token), seconds: 1800, base };
   },
   async save({ access, base }, r, id) {
-    const lead = filled({ FirstName: r.first, LastName: r.last, Company: r.company ?? (id ? undefined : "Not given"), Email: r.email, Phone: r.phone, Title: r.title, Website: r.website, City: r.city, LeadSource: id ? undefined : "AITIGER" });
+    const lead = filled({ FirstName: r.first, LastName: r.last, Company: r.company ?? (id ? undefined : "Not given"), Email: r.email, MobilePhone: r.mobile, Phone: r.phone, Title: r.title, Website: r.website, City: r.city, LeadSource: id ? undefined : "AITIGER" });
     const call = (method: string, path: string, body?: unknown) => http("Salesforce", `${base}${SF_API}${path}`, json(method, `Bearer ${access}`, body));
     let known = id;
     if (!known && r.email) {

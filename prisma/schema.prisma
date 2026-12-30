@@ -393,6 +393,7 @@ model ContactMethod {
   value          String
   /// E.164 for phones, lower-case for emails. Duplicate checks use this.
   normalized     String
+  /// One per contact and kind (a partial unique index). For phones it marks the mobile number, always +91 and ten digits.
   isPrimary      Boolean    @default(false)
   contact        Contact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
 

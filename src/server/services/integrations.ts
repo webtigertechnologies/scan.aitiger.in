@@ -7,7 +7,7 @@ import { decrypt, encrypt, readState, sha256, signState } from "../crypto";
 import { db, type Prisma } from "../db";
 import { AppError, badRequest, notFound, PermanentError } from "../errors";
 import { enqueue } from "../queues";
-import { contactInclude, type FullContact } from "./contacts";
+import { contactInclude, type FullContact, mobileIn, phonesIn } from "./contacts";
 import { queueSync } from "./events";
 import { revokeGoogle } from "./mailbox";
 import { prefsOf } from "./prefs";
@@ -110,7 +110,7 @@ const toRecord = (c: FullContact): CrmRecord => {
   const parts = c.name.trim().split(/\s+/);
   const first = (k: string) => c.methods.find((m) => m.kind === k)?.normalized;
   const a = c.addresses[0];
-  return { first: parts.length > 1 ? parts.slice(0, -1).join(" ") : undefined, last: parts.at(-1)!, company: c.company ?? undefined, title: c.title ?? undefined, website: c.website ?? undefined, email: first("EMAIL"), phone: first("PHONE"), city: a?.city ?? undefined, country: a?.country ?? undefined };
+  return { first: parts.length > 1 ? parts.slice(0, -1).join(" ") : undefined, last: parts.at(-1)!, company: c.company ?? undefined, title: c.title ?? undefined, website: c.website ?? undefined, email: first("EMAIL"), mobile: mobileIn(c.methods)?.normalized, phone: (phonesIn(c.methods)[0] ?? mobileIn(c.methods))?.normalized, city: a?.city ?? undefined, country: a?.country ?? undefined };
 };
 /** One way: from here to the CRM. An empty field here never blanks a field there. */
 async function syncCrm(c: Conn, provider: CrmKey, contact: FullContact) {
@@ -139,7 +139,8 @@ export const SHEET_COLUMNS: Record<string, { label: string; get: (c: FullContact
   name: { label: "Name", get: (c) => c.name },
   company: { label: "Company", get: (c) => c.company ?? "" },
   title: { label: "Job title", get: (c) => c.title ?? "" },
-  phone: { label: "Phone", get: (c) => c.methods.filter((m) => m.kind === "PHONE").map((m) => m.normalized).join(", ") },
+  mobile: { label: "Mobile number", get: (c) => mobileIn(c.methods)?.normalized ?? "" },
+  phone: { label: "Phone numbers", get: (c) => phonesIn(c.methods).map((m) => m.normalized).join(", ") },
   email: { label: "Email", get: (c) => c.methods.filter((m) => m.kind === "EMAIL").map((m) => m.normalized).join(", ") },
   website: { label: "Website", get: (c) => c.website ?? "" },
   city: { label: "City", get: (c) => c.addresses[0]?.city ?? "" },
@@ -149,7 +150,7 @@ export const SHEET_COLUMNS: Record<string, { label: string; get: (c: FullContact
   tags: { label: "Tags", get: (c) => c.tags.map((t) => t.tag.name).join(", ") },
   added: { label: "Added", get: (c) => c.createdAt.toISOString().slice(0, 10) },
 };
-const DEFAULT_COLUMNS = ["name", "company", "title", "phone", "email", "city", "event", "leadStatus", "tags", "added"];
+const DEFAULT_COLUMNS = ["name", "company", "title", "mobile", "phone", "email", "city", "event", "leadStatus", "tags", "added"];
 export type SheetConfig = { spreadsheetId: string; url: string; title: string; tab: string; columns: string[] };
 const ID_HEADER = "Record ID (do not edit)";
 const range = (tab: string, r: string) => encodeURIComponent(`'${tab.replace(/'/g, "''")}'!${r}`);
@@ -220,7 +221,7 @@ const styled = async (c: Conn, contact: FullContact) => toPerson({ ...contact, n
 const toPerson = (c: FullContact) => ({
   names: [{ unstructuredName: c.name }],
   organizations: c.company || c.title ? [{ name: c.company ?? undefined, title: c.title ?? undefined }] : [],
-  phoneNumbers: c.methods.filter((m) => m.kind === "PHONE").map((m) => ({ value: m.normalized })),
+  phoneNumbers: c.methods.filter((m) => m.kind === "PHONE").map((m) => ({ value: m.normalized, type: m.isPrimary ? "mobile" : "work" })),
   emailAddresses: c.methods.filter((m) => m.kind === "EMAIL").map((m) => ({ value: m.normalized })),
 });
 

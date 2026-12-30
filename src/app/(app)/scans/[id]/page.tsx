@@ -1,3 +1,4 @@
+import { mobileOf } from "@/lib/normalize";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionButton, ActionForm, AutoRefresh } from "@/components/client";
@@ -15,7 +16,7 @@ export default async function Page({ params }: PageProps<"/scans/[id]">) {
   const c = await pageCtx();
   const s = await getScan(c.orgId, (await params).id).catch(() => notFound());
   const e = s.extraction as Extraction | null;
-  const low = e ? [...Object.entries(e.fields).filter(([, f]) => f!.confidence < LOW_CONFIDENCE).map(([k]) => k), ...(e.phones.some((p) => p.confidence < LOW_CONFIDENCE) ? ["phones"] : []), ...(e.emails.some((p) => p.confidence < LOW_CONFIDENCE) ? ["emails"] : [])] : [];
+  const low = e ? [...Object.entries(e.fields).filter(([, f]) => f!.confidence < LOW_CONFIDENCE).map(([k]) => k), ...e.phones.filter((p) => p.confidence < LOW_CONFIDENCE).map((p) => (mobileOf(p.value) ? "mobile" : "phones")), ...(e.emails.some((p) => p.confidence < LOW_CONFIDENCE) ? ["emails"] : [])] : [];
   const reading = s.status === "QUEUED" || s.status === "PROCESSING";
   const edit = c.can("MEMBER");
   return (
@@ -33,7 +34,7 @@ export default async function Page({ params }: PageProps<"/scans/[id]">) {
           {s.status === "NEEDS_REVIEW" && (
             <>
               {e && e.issues.length > 0 && <div className="note warn"><ul style={{ margin: 0, paddingLeft: 18 }}>{e.issues.map((i) => <li key={i}>{i}</li>)}</ul></div>}
-              {edit ? <div className="card"><ContactForm key={s.updatedAt.toISOString()} mode="scan" id={s.id} low={low} v={{ ...draftFrom(s), ownerId: s.createdById ?? c.userId }} team={await teamOptions(c.orgId)} options={await filterOptions(c.orgId)} /></div> : <p className="note">You can view this card but not save it.</p>}
+              {edit ? <div className="card"><ContactForm key={s.updatedAt.toISOString()} mode="scan" id={s.id} low={low} v={{ ...draftFrom(s, c.org.defaultCountry), ownerId: s.createdById ?? c.userId }} team={await teamOptions(c.orgId)} options={await filterOptions(c.orgId)} /></div> : <p className="note">You can view this card but not save it.</p>}
             </>
           )}
         </div>

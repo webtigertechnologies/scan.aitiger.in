@@ -85,7 +85,7 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
               <dt>Name</dt><dd>{x.name}</dd>
               {x.title && <><dt>Designation</dt><dd>{x.title}</dd></>}
               {x.company && <><dt>Company</dt><dd>{x.company}</dd></>}
-              {phones.map((m) => <PhoneRow key={m.id} v={m.value} n={m.normalized} />)}
+              {phones.map((m) => <PhoneRow key={m.id} v={m.value} n={m.normalized} mobile={m.isPrimary} />)}
               {mails.map((m) => <MailRow key={m.id} v={m.value} />)}
               {x.website && <><dt>Website</dt><dd><a href={x.website} rel="noreferrer noopener nofollow" target="_blank">{x.website.replace(/^https?:\/\//, "")}</a>{side("website")}</dd></>}
               {place && <><dt>Address</dt><dd>{place}{side("address")}</dd></>}
@@ -120,5 +120,5 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
     </>
   );
 }
-const PhoneRow = ({ v, n }: { v: string; n: string }) => <><dt>{/^\+91[6-9]\d{9}$/.test(n) ? "Mobile" : "Phone"}</dt><dd><a href={`tel:${n}`}>{v}</a></dd></>;
+const PhoneRow = ({ v, n, mobile }: { v: string; n: string; mobile: boolean }) => <><dt>{mobile ? "Mobile" : "Phone"}</dt><dd><a href={`tel:${n}`}>{v}</a></dd></>;
 const MailRow = ({ v }: { v: string }) => <><dt>Email</dt><dd><a href={`mailto:${v}`}>{v}</a></dd></>;

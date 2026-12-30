@@ -1,5 +1,5 @@
 import type { Contact, ContactAddress, ContactMethod } from "@/generated/prisma/client";
-import { fold, normalizeEmail, normalizePhone, hashtags, normalizeTag } from "@/lib/normalize";
+import { fold, mobileOf, normalizeEmail, normalizePhone, hashtags, normalizeTag, splitNumbers } from "@/lib/normalize";
 import type { Vars } from "@/lib/variables";
 import { activity, audit, type Actor } from "../audit";
 import type { Ctx } from "../auth/session";
@@ -27,12 +27,21 @@ export function contactVars(c: Contact & { addresses: ContactAddress[] }, sender
 }
 
 type Method = Pick<ContactMethod, "kind" | "value" | "normalized" | "isPrimary">;
-export function buildMethods(phones: string[], emails: string[], country: string): Method[] {
+/** The contact's one mobile number. Every other number is a phone number. */
+export const mobileIn = <M extends Method>(methods: M[]) => methods.find((m) => m.kind === "PHONE" && m.isPrimary);
+export const phonesIn = <M extends Method>(methods: M[]) => methods.filter((m) => m.kind === "PHONE" && !m.isPrimary);
+
+export function buildMethods(i: { mobile?: string | null; phones: string[]; emails: string[] }, country: string): Method[] {
+  const { emails } = i;
+  const own = i.mobile ? mobileOf(i.mobile, country) : null;
+  if (i.mobile && !own) throw badRequest(`"${i.mobile}" is not an Indian mobile number. Enter 10 digits, or +91 and 10 digits. Put a landline or a foreign number under Phone numbers.`);
+  const { mobile, phones } = own ? { mobile: own, phones: i.phones } : splitNumbers(i.phones, country);
   const out = new Map<string, Method>();
+  if (mobile) out.set(`P${mobile}`, { kind: "PHONE", value: mobile, normalized: mobile, isPrimary: true });
   phones.forEach((value) => {
     const n = normalizePhone(value, country);
     if (!n) throw badRequest(`"${value}" does not look like a phone number.`);
-    if (!out.has(`P${n.value}`)) out.set(`P${n.value}`, { kind: "PHONE", value, normalized: n.value, isPrimary: ![...out.values()].some((m) => m.kind === "PHONE") });
+    if (!out.has(`P${n.value}`)) out.set(`P${n.value}`, { kind: "PHONE", value, normalized: n.value, isPrimary: false });
   });
   emails.forEach((value) => {
     const n = normalizeEmail(value);
@@ -44,8 +53,8 @@ export function buildMethods(phones: string[], emails: string[], country: string
 
 export type Duplicate = { id: string; name: string; company: string | null; reason: string; strong: boolean };
 
-export async function findDuplicates(orgId: string, i: { name: string; company?: string | null; phones: string[]; emails: string[] }, country: string, excludeId?: string): Promise<Duplicate[]> {
-  const phones = i.phones.map((p) => normalizePhone(p, country)?.value).filter((v): v is string => Boolean(v));
+export async function findDuplicates(orgId: string, i: { name: string; company?: string | null; mobile?: string | null; phones: string[]; emails: string[] }, country: string, excludeId?: string): Promise<Duplicate[]> {
+  const phones = [...(i.mobile ? [i.mobile] : []), ...i.phones].map((p) => normalizePhone(p, country)?.value).filter((v): v is string => Boolean(v));
   const emails = i.emails.map(normalizeEmail).filter((v): v is string => Boolean(v));
   const base = { organisationId: orgId, archivedAt: null, ...(excludeId ? { id: { not: excludeId } } : {}) };
   const first = i.name.trim().split(/\s+/)[0] ?? "";
@@ -57,7 +66,7 @@ export async function findDuplicates(orgId: string, i: { name: string; company?:
   ]);
   const out: Duplicate[] = strong.map((c) => {
     const hit = c.methods.find((m) => phones.includes(m.normalized) || emails.includes(m.normalized))!;
-    return { id: c.id, name: c.name, company: c.company, reason: `Same ${hit.kind === "PHONE" ? "phone" : "email"}: ${hit.value}`, strong: true };
+    return { id: c.id, name: c.name, company: c.company, reason: `Same ${hit.kind === "EMAIL" ? "email" : hit.isPrimary ? "mobile number" : "phone"}: ${hit.value}`, strong: true };
   });
   for (const c of loose) {
     if (out.some((d) => d.id === c.id) || fold(c.name) !== fold(i.name)) continue;
@@ -79,7 +88,7 @@ const hasAddress = (i: Partial<ContactInput>) => Boolean(i.address || i.city || 
 
 export async function createContact(a: Actor & { country: string }, i: ContactInput, extra: { source: string; fieldSources?: Prisma.InputJsonValue; scanId?: string }) {
   if (i.ownerId) await assertMember(a, i.ownerId);
-  const methods = buildMethods(i.phones, i.emails, a.country);
+  const methods = buildMethods(i, a.country);
   const ownerId = i.ownerId ?? a.userId;
   const contact = await db.$transaction(async (tx) => {
     if (extra.scanId) {
@@ -127,8 +136,13 @@ export async function updateContact(a: Actor & { country: string }, id: string, 
   const before = await getContact(a.orgId, id);
   if (p.ownerId) await assertMember(a, p.ownerId);
   const country = a.country;
-  const cur = (k: "PHONE" | "EMAIL") => before.methods.filter((m) => m.kind === k).map((m) => m.value);
-  const methods = p.phones || p.emails ? buildMethods(p.phones ?? cur("PHONE"), p.emails ?? cur("EMAIL"), country) : null;
+  const methods = p.mobile !== undefined || p.phones || p.emails
+    ? buildMethods({
+        mobile: p.mobile === undefined ? mobileIn(before.methods)?.value : p.mobile,
+        phones: p.phones ?? phonesIn(before.methods).map((m) => m.value),
+        emails: p.emails ?? before.methods.filter((m) => m.kind === "EMAIL").map((m) => m.value),
+      }, country)
+    : null;
   const scalars = ["name", "company", "title", "website", "industry", "event", "leadStatus", "ownerId"] as const;
   const changed: string[] = scalars.filter((k) => p[k] !== undefined && (p[k] ?? null) !== (before[k] ?? null));
   const addr = (["address", "city", "region", "country"] as const).some((k) => p[k] !== undefined);
@@ -171,7 +185,8 @@ export async function fillContact(a: Actor & { country: string }, id: string, i:
   await updateContact(a, id, {
     ...fill,
     ...(!old && hasAddress(i) ? { address: i.address, city: i.city, region: i.region, country: i.country } : {}),
-    phones: [...cur.methods.filter((m) => m.kind === "PHONE").map((m) => m.value), ...i.phones],
+    // A second mobile number is kept, but as a phone number.
+    phones: [...phonesIn(cur.methods).map((m) => m.value), ...(i.mobile ? [i.mobile] : []), ...i.phones],
     emails: [...cur.methods.filter((m) => m.kind === "EMAIL").map((m) => m.value), ...i.emails],
     tags: [...cur.tags.map((t) => t.tag.name), ...i.tags],
   }, source);
@@ -242,7 +257,7 @@ export async function mergeContacts(a: Actor, targetId: string, sourceId: string
     await tx.contact.update({ where: { id: t.id }, data: fill });
     const have = new Set(t.methods.map((m) => m.kind + m.normalized));
     await tx.contactMethod.createMany({
-      data: s.methods.filter((m) => !have.has(m.kind + m.normalized)).map((m) => ({ organisationId: a.orgId, contactId: t.id, kind: m.kind, value: m.value, normalized: m.normalized, isPrimary: !t.methods.some((x) => x.kind === m.kind) && m.isPrimary })),
+      data: s.methods.filter((m) => !have.has(m.kind + m.normalized)).map((m) => ({ organisationId: a.orgId, contactId: t.id, kind: m.kind, value: m.value, normalized: m.normalized, isPrimary: m.isPrimary && !t.methods.some((x) => x.kind === m.kind && x.isPrimary) })),
     });
     if (!t.addresses.length && s.addresses[0]) await tx.contactAddress.updateMany({ where: { id: s.addresses[0].id }, data: { contactId: t.id } });
     await tx.contactTag.createMany({ data: s.tags.map((x) => ({ contactId: t.id, tagId: x.tagId })), skipDuplicates: true });

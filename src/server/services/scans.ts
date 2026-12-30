@@ -1,3 +1,4 @@
+import { splitNumbers } from "@/lib/normalize";
 import type { Extraction } from "@/lib/card-parse";
 import { applyCase } from "@/lib/prefs";
 import { aiConfigured, extractCard, translateCard } from "../adapters/ai";
@@ -93,7 +94,7 @@ export async function processScan(id: string, lastAttempt: boolean) {
 }
 
 /** Starting values for the review form. */
-export function draftFrom(scan: { extraction: unknown; note: string | null; event: string | null }) {
+export function draftFrom(scan: { extraction: unknown; note: string | null; event: string | null }, country = "IN") {
   const e = scan.extraction as Extraction | null;
   const v = (k: keyof Extraction["fields"]) => e?.fields[k]?.value ?? null;
   return {
@@ -105,7 +106,7 @@ export function draftFrom(scan: { extraction: unknown; note: string | null; even
     city: v("city"),
     region: v("region"),
     country: v("country"),
-    phones: e?.phones.map((p) => p.value) ?? [],
+    ...splitNumbers(e?.phones.map((p) => p.value) ?? [], country),
     emails: e?.emails.map((p) => p.value) ?? [],
     note: scan.note,
     event: scan.event,

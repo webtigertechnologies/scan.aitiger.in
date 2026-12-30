@@ -10,6 +10,8 @@ export const contactInput = z.object({
   name: text(200).min(1, "Enter a name."),
   company: opt(200),
   title: opt(200),
+  /** Indian, any spelling. Without it, the first mobile number among `phones` is used. */
+  mobile: opt(40),
   phones: list(40).default([]),
   emails: list(254).default([]),
   website: z.preprocess((v) => (v === "" ? null : v), z.string().max(500).nullish().transform((v, c) => {

@@ -27,7 +27,8 @@ Last updated: 30 December 2026
 | Super admin panel, suspension, plan limits | Automated tests against the production build, and by hand in a browser. |
 | Card photo to saved contact | Real reading on this server with generated card images. **Not tried on photos of real cards.** |
 | WhatsApp connection, webhooks, templates, sending, statuses, media, opt-out, assistant, automation | Automated tests against a **local stand-in** for Meta. Meta's own window was never opened. |
-| One WhatsApp number for all customers' cards, Azure Vision | Automated tests with several customers against **local stand-ins**, and by hand in a browser. **No real Meta number or Azure account has been connected.** |
+| One WhatsApp number for all customers' cards, Azure Vision | Automated tests with several customers against **local stand-ins**, and by hand in a browser. The owner reports that a real Azure account reads cards. **No real Meta number has been connected.** |
+| One mobile number (+91) per contact, apart from other phone numbers | Automated tests in the form, the list, card reading, WhatsApp corrections, import, merging and the change of saved contacts |
 | Google Sheets, Contacts, Calendar | Automated tests against a **local stand-in** |
 | CRM webhook | Address checks and signing are tested. No delivery to a public endpoint was made. |
 | Docker Compose with HTTPS, migrations, health checks, non-root user | Run in full with a local certificate. **Not run on a public server or domain.** |
@@ -40,7 +41,7 @@ Last updated: 30 December 2026
 | Translating cards | One test against a **stand-in** for Anthropic. Never run on a real card. |
 | SMTP from `.env`, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
-Test totals: 101 unit tests and 119 full-app tests.
+Test totals: 103 unit tests and 123 full-app tests.
 
 ## Needed from the owner
 
