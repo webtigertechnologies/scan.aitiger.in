@@ -6,6 +6,8 @@ import { enqueue, queue, QUEUES, type QueueName } from "../queues";
 import { storage } from "../adapters/storage";
 import { unusedCardMedia } from "./cards";
 import { removeFiles } from "./files";
+import { aggregateReports } from "./reports";
+import { logStart } from "./whatsapp/view";
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000);
 
@@ -60,6 +62,7 @@ export async function retention() {
       await removeFiles(await db.attachment.findMany({ where: { organisationId: o.id, kind: { in: ["card", "whatsapp"] }, createdAt: { lt: ago(o.mediaRetentionDays * 1440) } }, take: 5000 }));
     }
   }
+  await clearMessageLog();
   const meetings = await db.meeting.findMany({ where: { deleteAfter: { lt: new Date() } } });
   for (const m of meetings) {
     if (m.recordingId) await removeFiles(await db.attachment.findMany({ where: { id: m.recordingId, organisationId: m.organisationId } }));
@@ -79,6 +82,18 @@ export async function retention() {
   await db.loginCode.deleteMany({ where: { expiresAt: { lt: ago(1440) } } });
   await db.whatsAppOnboarding.deleteMany({ where: { createdAt: { lt: ago(30 * 1440) } } });
   await db.assistantState.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+}
+
+/**
+ * Deletes sent messages that only the message log shows: the ones in assistant
+ * chats. Messages in a customer's conversation stay, because the inbox shows
+ * them. They only leave the log, which lists nothing older than `logStart`.
+ */
+async function clearMessageLog() {
+  // Reports count these rows, so the totals of settled days are stored first.
+  await aggregateReports();
+  const { count } = await db.outboundMessage.deleteMany({ where: { createdAt: { lt: logStart() }, conversation: { isAssistant: true } } });
+  if (count) log.info({ count }, "old message log records deleted");
 }
 
 async function purgeOrganisation(id: string) {

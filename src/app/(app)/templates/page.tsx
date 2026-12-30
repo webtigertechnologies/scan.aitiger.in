@@ -8,7 +8,7 @@ import { VARIABLES } from "@/lib/variables";
 import { db } from "@/server/db";
 import { pageCtx, pageNo, search } from "@/server/page";
 import { nameMap } from "@/server/services/accounts";
-import { approvedTemplates, tplView } from "@/server/services/whatsapp/view";
+import { approvedTemplates, LOG_DAYS, logStart, tplView } from "@/server/services/whatsapp/view";
 
 export const metadata = { title: "Templates" };
 const TABS = { "": "WhatsApp templates", automations: "Automations", log: "Message log", optouts: "Opt-outs", email: "Email templates" };
@@ -88,13 +88,14 @@ export default async function Page({ searchParams }: PageProps<"/templates">) {
 
   async function Log() {
     const status = ["QUEUED", "SENT", "DELIVERED", "READ", "FAILED", "UNKNOWN"].includes(s.status ?? "") ? (s.status as OutboundStatus) : undefined;
-    const where = { ...o, ...(status === "FAILED" ? { status: { in: ["FAILED" as const, "UNKNOWN" as const] } } : status ? { status } : {}) };
+    const where = { ...o, createdAt: { gte: logStart() }, ...(status === "FAILED" ? { status: { in: ["FAILED" as const, "UNKNOWN" as const] } } : status ? { status } : {}) };
     const page = pageNo(s);
     const [rows, total] = await Promise.all([db.outboundMessage.findMany({ where, include: { conversation: { include: { contact: { select: { name: true } } } } }, orderBy: { createdAt: "desc" }, skip: (page - 1) * 30, take: 30 }), db.outboundMessage.count({ where })]);
     return (
       <>
+        <p className="note warn"><strong>This log is cleared automatically.</strong> Each record is removed after {LOG_DAYS} days and cannot be brought back. Conversations with customers stay in the <Link href="/inbox">WhatsApp inbox</Link>.</p>
         <form className="row"><input type="hidden" name="tab" value="log" /><select name="status" aria-label="Status" defaultValue={status ?? ""} style={{ width: "auto" }}><option value="">Any status</option>{["QUEUED", "SENT", "DELIVERED", "READ", "FAILED"].map((x) => <option key={x} value={x}>{x === "FAILED" ? "Failed or uncertain" : words(x)}</option>)}</select><button className="btn sm">Filter</button></form>
-        {rows.length ? <div className="card flush scroll"><table className="cards"><thead><tr><th>To</th><th>Message</th><th>Sent by</th><th>Time</th><th>Status</th></tr></thead><tbody>{rows.map((m) => <tr key={m.id}><td>{m.conversation.isAssistant ? `${m.conversation.profileName ?? "Teammate"} (assistant)` : <Link href={`/inbox?c=${m.conversationId}`}>{m.conversation.contact?.name ?? m.conversation.profileName ?? `+${m.conversation.waId}`}</Link>}</td><td><span className="badge">{words(m.kind)}</span> {m.text?.slice(0, 90)}</td><td>{m.automationId ? "Automation" : m.sentById ? names.get(m.sentById) : "Assistant"}</td><td className="num small">{c.when(m.createdAt)}</td><td><Badge s={m.status} label={m.status === "UNKNOWN" ? "Uncertain" : undefined} />{m.errorMessage && <div className="small soft">{m.errorMessage}</div>}{c.can("MEMBER") && (m.status === "FAILED" || m.status === "UNKNOWN") && <RetryMessage id={m.id} unknown={m.status === "UNKNOWN"} />}</td></tr>)}</tbody></table></div> : <div className="card"><Empty>No messages{status ? " with this status" : " sent yet"}.</Empty></div>}
+        {rows.length ? <div className="card flush scroll"><table className="cards"><thead><tr><th>To</th><th>Message</th><th>Sent by</th><th>Time</th><th>Status</th></tr></thead><tbody>{rows.map((m) => <tr key={m.id}><td>{m.conversation.isAssistant ? `${m.conversation.profileName ?? "Teammate"} (assistant)` : <Link href={`/inbox?c=${m.conversationId}`}>{m.conversation.contact?.name ?? m.conversation.profileName ?? `+${m.conversation.waId}`}</Link>}</td><td><span className="badge">{words(m.kind)}</span> {m.text?.slice(0, 90)}</td><td>{m.automationId ? "Automation" : m.sentById ? names.get(m.sentById) : "Assistant"}</td><td className="num small">{c.when(m.createdAt)}</td><td><Badge s={m.status} label={m.status === "UNKNOWN" ? "Uncertain" : undefined} />{m.errorMessage && <div className="small soft">{m.errorMessage}</div>}{c.can("MEMBER") && (m.status === "FAILED" || m.status === "UNKNOWN") && <RetryMessage id={m.id} unknown={m.status === "UNKNOWN"} />}</td></tr>)}</tbody></table></div> : <div className="card"><Empty>No messages{status ? " with this status" : " sent"} in the last {LOG_DAYS} days.</Empty></div>}
         <Pager page={page} pages={Math.ceil(total / 30)} total={total} search={s} />
       </>
     );

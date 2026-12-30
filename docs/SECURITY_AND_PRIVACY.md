@@ -72,6 +72,7 @@ Replace them once a year, and immediately when someone with access leaves.
 | --- | --- |
 | Contacts, notes, tasks | Until erased. Archiving hides a contact and can be undone. |
 | Messages; card photos and received files | Until erased, or the number of days set in **Settings > Privacy and security** |
+| Message log | 7 days. What the assistant sent is then deleted. Messages to customers leave the log but stay in their conversation, as above. |
 | Raw events from Meta | 7 days once handled, 30 at most |
 | Outgoing webhook log | 30 days |
 | Finished sync records | 14 days |
