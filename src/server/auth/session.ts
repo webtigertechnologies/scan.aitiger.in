@@ -14,7 +14,7 @@ export type Ctx = {
   orgId: string;
   role: Role;
   user: { id: string; name: string; email: string; timezone: string; locale: string; isPlatformAdmin: boolean };
-  org: { id: string; name: string; timezone: string; defaultCountry: string; features: Record<string, boolean> };
+  org: { id: string; name: string; timezone: string; defaultCountry: string; aiAllowed: boolean; features: Record<string, boolean> };
   sessionId: string;
   ip?: string;
 };
@@ -84,6 +84,7 @@ export const currentCtx = cache(async (): Promise<Ctx | null> => {
       name: m.organisation.name,
       timezone: m.organisation.timezone,
       defaultCountry: m.organisation.defaultCountry,
+      aiAllowed: m.organisation.aiAllowed,
       features: (m.organisation.features ?? {}) as Record<string, boolean>,
     },
     sessionId: s.id,

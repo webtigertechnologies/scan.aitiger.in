@@ -36,7 +36,7 @@ export function checkUrl(raw: string): URL {
 }
 
 /** Checks the address that is actually connected to, which also stops DNS rebinding. */
-const publicLookup: LookupFunction = (host, opts, cb) => {
+export const publicLookup: LookupFunction = (host, opts, cb) => {
   dns.lookup(host, { ...opts, all: true }, (err, list) => {
     if (err) return cb(err, "", 0);
     if (!list.length || list.some((a) => !isPublicAddress(a.address))) return cb(Object.assign(new Error("The address points to a private network."), { code: "EBLOCKED" }), "", 0);

@@ -95,6 +95,8 @@ model Organisation {
   reminderTemplateId   String?
   reminderTemplateMap  Json?
   features             Json      @default("{}")
+  /// Whether card photos, voice notes and transcripts may go to outside AI and text-reading services.
+  aiAllowed            Boolean   @default(true)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
   deletionRequestedAt  DateTime?
@@ -137,6 +139,9 @@ model Organisation {
   notifications    Notification[]
   reportDays       ReportDay[]
   exports          ExportJob[]
+  mailboxes        Mailbox[]
+  inquiries        ProfileInquiry[]
+  supportMessages  SupportMessage[]
 }
 
 model Membership {
@@ -145,6 +150,8 @@ model Membership {
   userId         String
   role           Role             @default(MEMBER)
   status         MembershipStatus @default(ACTIVE)
+  /// Scanning and sharing preferences, checked by `lib/prefs.ts`.
+  prefs          Json             @default("{}")
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
@@ -268,6 +275,7 @@ model Contact {
   emails        EmailMessage[]
   links         ExternalLink[]
   meetings      Meeting[]
+  inquiries     ProfileInquiry[]
 
   @@index([organisationId, archivedAt, createdAt])
   @@index([organisationId, leadStatus])
@@ -822,7 +830,7 @@ model WebhookEvent {
 model IntegrationConnection {
   id              String         @id @default(cuid(2))
   organisationId  String
-  /// google_sheets | google_contacts | google_calendar
+  /// google_sheets | google_contacts | google_calendar | hubspot | zoho_crm | salesforce
   provider        String
   status          String         @default("CONNECTED")
   statusReason    String?
@@ -937,12 +945,60 @@ model EmailMessage {
   providerId     String?
   error          String?
   sentById       String?
+  /// Sent from the sender's own connected mailbox, not from the server's.
+  fromMailbox    Boolean       @default(false)
+  /// Stops an automatic email from going to the same contact twice.
+  dedupeKey      String?       @unique
   createdAt      DateTime      @default(now())
   sentAt         DateTime?
   organisation   Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   contact        Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
   @@index([organisationId, createdAt])
+}
+
+/// A person's own mailbox in one workspace: a password for SMTP, or a Microsoft sign-in.
+model Mailbox {
+  id             String       @id @default(cuid(2))
+  organisationId String
+  userId         String
+  /// smtp | microsoft
+  kind           String
+  address        String
+  fromName       String
+  host           String?
+  port           Int?
+  username       String?
+  /// SMTP password or Microsoft refresh token, encrypted.
+  secretEnc      String
+  status         String       @default("CONNECTED")
+  statusReason   String?
+  autoOn         Boolean      @default(false)
+  autoSubject    String       @default("")
+  autoBody       String       @default("")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, userId])
+}
+
+// ───────────── Support ─────────────
+
+/// One thread per person and workspace, between them and the server's administrators.
+model SupportMessage {
+  id             String       @id @default(cuid(2))
+  organisationId String
+  userId         String
+  /// The administrator who answered. Null when the person wrote it.
+  staffId        String?
+  body           String
+  createdAt      DateTime     @default(now())
+  readAt         DateTime?
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, userId, createdAt])
+  @@index([readAt, createdAt])
 }
 
 // ───────────── Plans and usage ─────────────
@@ -1083,11 +1139,50 @@ model DigitalProfile {
   published      Boolean      @default(false)
   card           Json         @default("{}")
   views          Int          @default(0)
+  /// Shows visitors a short form asking who they are. They can close it.
+  askVisitors    Boolean      @default(false)
   createdAt      DateTime     @default(now())
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   domain         CardDomain?
+  stats          ProfileStat[]
+  inquiries      ProfileInquiry[]
 
   @@unique([organisationId, userId])
+}
+
+/// Daily totals only. Nothing here can be traced to a visitor.
+model ProfileStat {
+  profileId String
+  day       DateTime       @db.Date
+  /// view | click | device | from
+  kind      String
+  name      String
+  count     Int            @default(0)
+  profile   DigitalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, day, kind, name])
+}
+
+/// What visitors sent through a card, as they typed it.
+model ProfileInquiry {
+  id             String         @id @default(cuid(2))
+  organisationId String
+  profileId      String
+  contactId      String?
+  /// inquiry | visitor
+  kind           String         @default("inquiry")
+  name           String
+  phone          String
+  email          String         @default("")
+  message        String         @default("")
+  createdAt      DateTime       @default(now())
+  readAt         DateTime?
+  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  profile        DigitalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  contact        Contact?       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, createdAt])
+  @@index([contactId])
 }
 
 /// A person's own web address for their card.

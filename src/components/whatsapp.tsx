@@ -174,7 +174,7 @@ export function TestTemplate({ template, linked }: { template: Tpl; linked: bool
   return (
     <div className="stack">
       <TemplateFields templates={[template]} value={v} set={set} />
-      {template.status !== "APPROVED" ? <p className="note">You can preview this template, but it cannot be sent until Meta approves it.</p> : !linked ? <p className="note">To send a test, first link your own WhatsApp in <Link href="/settings#whatsapp">Settings</Link>. Tests go only to your own number.</p> : (
+      {template.status !== "APPROVED" ? <p className="note">You can preview this template, but it cannot be sent until Meta approves it.</p> : !linked ? <p className="note">To send a test, first link your own WhatsApp in <Link href="/settings/whatsapp-follow-ups">Settings</Link>. Tests go only to your own number.</p> : (
         <div className="row"><button type="button" className="btn primary" disabled={state.busy || !isComplete([template], v)} onClick={() => { setState({ busy: true }); call("POST", `whatsapp/templates/${template.id}/test`, { mapping: v.mapping, key: newKey() }).then(() => setState({ ok: true }), (e) => setState({ error: messageOf(e) })); }}>Send a test to my number</button></div>
       )}
       {state.ok && <p className="note good" role="status">Queued. Its delivery status appears under Message log.</p>}
@@ -298,7 +298,7 @@ export function ConnectWhatsApp({ appId, configId, graphVersion, version }: { ap
       setState({ busy: "Checking the connection with Meta…" });
       try {
         const res = await call<{ status: string }>("POST", "whatsapp/onboarding/finish", { state: await r.state, code: r.code, ...r.ids });
-        router.push(`/integrations?whatsapp=${res.status}`);
+        router.push(`/settings/whatsapp?whatsapp=${res.status}`);
         router.refresh();
       } catch (e) { setState({ error: messageOf(e) }); }
     };

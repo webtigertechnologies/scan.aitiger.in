@@ -1,7 +1,7 @@
 import type { Actor } from "../audit";
 import { summariseMeeting, transcribe } from "../adapters/ai";
 import { db } from "../db";
-import { badRequest, notFound } from "../errors";
+import { badRequest, notFound, PermanentError } from "../errors";
 import { enqueue } from "../queues";
 import { getFile, readFileData } from "./files";
 
@@ -11,6 +11,7 @@ export async function getMeeting(orgId: string, id: string) {
   return m;
 }
 
+const AI_OFF = "AI data sharing is off for this workspace.";
 const needConsent = (m: { consentAt: Date | null }) => {
   if (!m.consentAt) throw badRequest("Confirm that every participant agreed before adding a recording or transcript.");
 };
@@ -49,6 +50,8 @@ export async function meetingJob(kind: "transcribe" | "summarise", id: string) {
   const m = await db.meeting.findUnique({ where: { id }, include: { transcript: true } });
   if (!m?.consentAt) return;
   try {
+    const org = await db.organisation.findUniqueOrThrow({ where: { id: m.organisationId }, select: { aiAllowed: true } });
+    if (!org.aiAllowed) throw new PermanentError(AI_OFF);
     if (kind === "transcribe") {
       const f = await getFile(m.organisationId, m.recordingId ?? "");
       const text = await transcribe(await readFileData(f), f.fileName, f.mimeType);

@@ -12,18 +12,19 @@ This describes what the software does. It is not a certification and not legal a
 | WhatsApp messages and media | PostgreSQL and file store | Meta, for that customer's own account |
 | Card photos | | Google Cloud Vision or Anthropic, **only if turned on** |
 | Voice notes, recordings | | The transcription service, **only if turned on** |
-| Contacts and follow-ups | | Google, a CRM webhook or SMTP, **only if connected** |
+| Contacts and follow-ups | | Google, a CRM, a webhook or a mail server, **only if connected** |
 
 With the default settings, card reading stays on your server.
 
 ## Protections
 
 - **Separate workspaces.** Every request is tied to the signed-in workspace, and every record is looked up by both its ID and that workspace. A guessed ID gives "not found". The tests cover this for contacts, notes, tasks, files and conversations.
-- **Super admin.** The only code that looks across workspaces for a person is in `src/server/services/platform.ts`. It returns account names and emails, counts and states, never contacts, messages, files or tokens. The right is given only by a command on the server and checked on every request. To everyone else the panel answers "not found". There is no way to sign in as a customer.
+- **Super admin.** The only code that looks across workspaces for a person is in `src/server/services/platform.ts`. It returns account names and emails, counts and states, never contacts, messages, files or tokens. The right is given only by a command on the server and checked on every request. To everyone else the panel answers "not found". The support chat (`support.ts`) shows only what people wrote to support. There is no way to sign in as a customer.
 - **Sign-in.** Passwords are hashed with Argon2id. Sessions are random, stored only as a hash, last 30 days, and use an `HttpOnly`, `SameSite=Lax`, `Secure` cookie. Changing the password signs out other devices. Attempts are limited by address and by account.
 - **Requests.** Input is checked on the server. A write must come from the app's own address. Pages use a strict content security policy with a new code on every request, and Meta's script is allowed only on the page that connects WhatsApp.
 - **Files.** The real type is read from the content, not the name. Sizes are limited. Files are served only after a permission check. The one public kind is a picture or video on a published card, and card pictures are redrawn first, which removes hidden details such as the place.
 - **Outgoing webhooks.** Only public `https` addresses. The address is checked again at the moment of connecting, and redirects are not followed.
+- **Mail servers and CRMs.** Only public mail servers on two mail ports, checked and connected by the same address. CRM addresses must belong to that CRM, and redirects are not followed.
 - **Card domains.** A domain opens a card only after a DNS record proves who controls it. On such a domain visitors reach that card and none of the app's pages.
 - **CSV.** Cells that a spreadsheet could run as a formula are neutralised.
 - **Containers.** The app runs as a user without special rights. The databases are not reachable from outside.
@@ -31,7 +32,7 @@ With the default settings, card reading stays on your server.
 ## Secrets
 
 - Server secrets are only in `.env`, which git ignores. Give it mode 600.
-- Each workspace's Meta token, two-step PIN, Google tokens and webhook secret are encrypted with AES-256-GCM. Each value is tied to its workspace, so a copied row does not decrypt elsewhere.
+- Each workspace's Meta token, two-step PIN, Google, CRM and mailbox access and webhook secret are encrypted with AES-256-GCM. Each value is tied to its workspace, so a copied row does not decrypt elsewhere.
 - Tokens are never sent to the browser. Logs remove them, along with passwords and cookies.
 - Never paste a secret into a chat, ticket or screenshot. If one was ever shared that way, replace it before use.
 
@@ -51,7 +52,9 @@ Replace them once a year, and immediately when someone with access leaves.
 
 - **WhatsApp.** Opt-in is recorded with who, when and how. Templates to people who have not written recently need it. `STOP` works at once and overrides an earlier opt-in.
 - **Meetings.** A recording or transcript can be added only after someone records that the participants agreed. The meeting can have a deletion date.
-- **Digital cards.** Private until the owner publishes. Only a view count is kept, not who looked. The inquiry form says who receives the details. An inquiry is not a WhatsApp opt-in.
+- **Digital cards.** Private until the owner publishes. Daily totals are kept (visits, buttons pressed, kind of device, kind of source), never who looked. If the owner turns on "Ask visitors who they are", a visitor may leave their details or skip the form. The inquiry form says who receives the details. An inquiry is not a WhatsApp opt-in.
+- **Email after a scan.** Off until a person turns it on. Each address gets it once, with a link to stop that works for the whole workspace.
+- **AI data sharing.** An admin can turn it off. Photos and recordings of that workspace then never leave this server for reading or translation.
 - **Nearby contacts.** Off until an admin turns it on. Only a rounded city position is stored.
 
 ## How long data is kept
@@ -59,7 +62,7 @@ Replace them once a year, and immediately when someone with access leaves.
 | Data | Kept |
 | --- | --- |
 | Contacts, notes, tasks | Until erased. Archiving hides a contact and can be undone. |
-| Messages; card photos and received files | Until erased, or the number of days set in **Settings > Workspace** |
+| Messages; card photos and received files | Until erased, or the number of days set in **Settings > Privacy and security** |
 | Raw events from Meta | 7 days once handled, 30 at most |
 | Outgoing webhook log | 30 days |
 | Finished sync records | 14 days |
@@ -72,13 +75,13 @@ Clean-up runs once a day.
 ## Export and deletion
 
 - **One contact**: an admin uses **Erase** on the contact. The record, notes, files and permission history go. So do that person's WhatsApp threads, card scans and emails. The audit history keeps only that a contact was erased, not who it was.
-- **Own account**: **Settings**. The last owner of a workspace has to hand it over or delete it first.
-- **Whole workspace**: **Settings > Export everything** makes one JSON file with every record and a list of the files. Credentials are left out. **Delete this workspace** erases everything after 7 days and can be cancelled until then. Access at Meta and Google is withdrawn first.
+- **Own account**: **Settings > Privacy and security**. The last owner of a workspace has to hand it over or delete it first.
+- **Whole workspace**: **Settings > Privacy and security > Export everything** makes one JSON file with every record and a list of the files. Credentials are left out. **Delete this workspace** erases everything after 7 days and can be cancelled until then. Access at Meta and Google is withdrawn first.
 - Data already copied to Google, a CRM, Meta or an email inbox has to be deleted there.
 
 ## Audit history
 
-Sign-ins, failed sign-ins, role and team changes, assignments, exports, message sends, connection changes, settings and deletions are recorded with the person, time and address. Admins see the latest in **Settings > Security log**.
+Sign-ins, failed sign-ins, role and team changes, assignments, exports, message sends, connection changes, settings and deletions are recorded with the person, time and address. Admins see the latest in **Settings > Privacy and security**.
 
 What server administrators change is also kept in a separate admin log, which holds the workspace name or account email and outlives a deleted workspace. Suspensions and plan changes appear in the customer's own log too.
 

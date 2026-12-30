@@ -257,6 +257,7 @@ export async function mergeContacts(a: Actor, targetId: string, sourceId: string
     await tx.emailMessage.updateMany(move);
     await tx.leadAssignment.updateMany(move);
     await tx.meeting.updateMany(move);
+    await tx.profileInquiry.updateMany(move);
     await tx.contact.update({ where: { id: s.id }, data: { archivedAt: new Date(), mergedIntoId: t.id } });
     await activity(a, { type: "merged", summary: `Merged with ${s.name}${s.company ? ` (${s.company})` : ""}`, contactId: t.id }, tx);
     await audit(a, "contact.merge", { type: "contact", id: t.id }, { from: s.id }, tx);

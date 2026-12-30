@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { nameFor } from "@/lib/prefs";
 import { vcard } from "@/lib/vcard";
 import { activity, audit } from "../../audit";
 import { hasRole } from "@/server/auth/roles";
@@ -9,6 +10,7 @@ import { addNote, addTags, bulk, createContact, eraseContact, findDuplicates, ge
 import { exportCsv, IMPORT_FIELDS, previewImport, runImport } from "../../services/csv";
 import { sendContactEmail } from "../../services/email";
 import { getFile, readFileData, readUpload, removeFiles, saveFile } from "../../services/files";
+import { prefsOf } from "../../services/prefs";
 import { contactFilters, contactInput, contactPatch } from "../../services/schemas";
 import { api, pageOf, paging } from "../router";
 
@@ -80,7 +82,8 @@ api.post("contacts/:id/email", { limit: 20, body: z.object({ to: z.email(), subj
 api.get("contacts/:id/vcard", {}, async ({ ctx, params }) => {
   const c = await getContact(ctx.orgId, params.id!);
   const of = (k: string) => c.methods.filter((m) => m.kind === k).map((m) => m.normalized);
-  return download(vcard({ ...c, phones: of("PHONE"), emails: of("EMAIL"), address: c.addresses[0] }), "text/vcard; charset=utf-8", `${c.name}.vcf`);
+  const name = nameFor((await prefsOf(ctx.orgId, ctx.userId)).nameFormat, c);
+  return download(vcard({ ...c, name, phones: of("PHONE"), emails: of("EMAIL"), address: c.addresses[0] }), "text/vcard; charset=utf-8", `${c.name}.vcf`);
 });
 
 api.post("contacts/:id/attachments", { rawBody: true }, async ({ ctx, params, req }) => {

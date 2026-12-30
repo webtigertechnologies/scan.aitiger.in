@@ -1,16 +1,19 @@
 # Integrations
 
-All server settings are described in [.env.example](../.env.example). After changing `.env`, run `docker compose up -d` (or restart the web app and the worker). **Integrations** in the app shows what is set up.
+All server settings are described in [.env.example](../.env.example). After changing `.env`, run `docker compose up -d` (or restart the web app and the worker). **Settings > Services on this server** in the app shows what is set up.
 
 ## What needs what
 
 | | Local demo | Live |
 | --- | --- | --- |
-| Accounts, contacts, card reading, follow-ups, reports, CSV | Nothing | Nothing |
+| Accounts, contacts, card reading, follow-ups, reports, Excel and CSV | Nothing | Nothing |
 | WhatsApp | Not possible, shown as not connected | Meta app, Embedded Signup and a public HTTPS address |
 | Google Sheets, Contacts, Calendar | A Google OAuth client | The same, plus Google's app verification |
+| Sending from a person's own Gmail or domain address | An app password or mailbox password | The same |
+| Sending from Outlook or Microsoft 365 | A Microsoft app registration | The same |
+| HubSpot, Zoho CRM, Salesforce | An account at that CRM | The same |
 | Invitation and reset emails | Links are shown instead | SMTP account |
-| Better extraction and meeting summaries | Optional | Anthropic API key |
+| Better extraction, translation and meeting summaries | Optional | Anthropic API key |
 | Voice to text | Optional | A transcription service |
 
 ## WhatsApp
@@ -50,7 +53,7 @@ Meta calls the address at once, so the app must already be online. Every later c
 
 ### 4. Connect a customer
 
-An owner or admin opens **Integrations > Connect WhatsApp** and signs in to Meta in its own window. Then the server:
+An owner or admin opens **Settings > WhatsApp Business > Connect WhatsApp** and signs in to Meta in its own window. Then the server:
 
 1. exchanges Meta's one-time code for that customer's token (the code is valid for about 30 seconds),
 2. asks Meta which permissions and accounts the token really covers,
@@ -108,11 +111,23 @@ Set `EMAIL_PROVIDER=smtp`, `EMAIL_FROM` and the `SMTP_*` settings. Any SMTP serv
 
 Until then, invitations are shared as links and a forgotten password cannot be reset by email.
 
+### A person's own mailbox
+
+This is separate from the server's SMTP account. Each person connects their own address in **Settings > Email**, and emails to contacts then come from it. The access is checked first, stored encrypted and used only for sending.
+
+- **Gmail and Google Workspace**: an app password from Google, which needs 2-Step Verification.
+- **Hostinger, Zoho, GoDaddy or another mail server**: the mailbox password. Only public servers on port 465 or 587 are accepted. The server itself must be allowed to connect to those ports.
+- **Outlook and Microsoft 365**: people sign in at Microsoft. In [Microsoft Entra](https://entra.microsoft.com/), register an app for accounts in any organisation and personal accounts, with the web redirect address `https://your-domain/api/v1/mailbox/microsoft/callback` and the delegated permissions `User.Read`, `Mail.Send` and `offline_access`. Create a client secret and set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`. The secret expires, so note the date.
+
+A person can also turn on an email that follows every saved card. It goes once to each address, carries a link to stop, and never goes to someone who opted out.
+
 ## Card reading, AI and voice
 
 - `OCR_PROVIDER=local` reads cards on your own server. `google_vision` sends the photo to Google Cloud Vision with `OCR_API_KEY`.
-- `AI_PROVIDER=anthropic` with `AI_API_KEY` sends the card photos to Anthropic and gets back a fixed set of fields. A value that is not found in the card's own text is marked as uncertain, so it has to be checked. It also writes meeting summaries. The default model, `claude-opus-5-6`, requires 30-day data retention on the Anthropic side. An organisation with a zero-retention agreement should set `AI_MODEL=claude-opus-5-5`.
+- `AI_PROVIDER=anthropic` with `AI_API_KEY` sends the card photos to Anthropic and gets back a fixed set of fields. A value that is not found in the card's own text is marked as uncertain, so it has to be checked. It also writes meeting summaries, and translates cards to English for people who turn that on. The default model, `claude-opus-5-6`, requires 30-day data retention on the Anthropic side. An organisation with a zero-retention agreement should set `AI_MODEL=claude-opus-5-5`.
 - `TRANSCRIPTION_API_URL` is the base address of any service with an OpenAI-style `/audio/transcriptions` endpoint, including one you host yourself.
+
+A workspace admin can stop all of this for their workspace in **Settings > AI data sharing**. Cards are then read on this server only.
 
 If an outside service fails, the scan shows the error and can be retried.
 
@@ -120,9 +135,21 @@ If an outside service fails, the scan shows the error and can be retried.
 
 `local` keeps files in a Docker volume. For S3 or a compatible service, set `OBJECT_STORAGE_PROVIDER=s3` and the `OBJECT_STORAGE_*` settings. Keep the bucket private: the app always serves files itself after checking who is asking.
 
+## HubSpot, Zoho CRM and Salesforce
+
+An admin connects them in **Settings > CRM sync**, where the steps for each are shown. Nothing has to be set on the server.
+
+| CRM | What it needs | Where contacts go |
+| --- | --- | --- |
+| HubSpot | A service key, or a private app token, that may read and write contacts | Contacts |
+| Zoho CRM | A Self Client's ID, secret and a fresh code with the scope `ZohoCRM.modules.leads.ALL` | Leads |
+| Salesforce | The My Domain address and the key and secret of an app that uses the client credentials flow | Leads |
+
+Copying is one way, from here to the CRM. Someone with the same email is updated, not added again, and an empty field here never clears a field there. These connections have been tested only against stand-ins, so try each with one contact first.
+
 ## CRM webhook
 
-An admin adds an `https://` address in **Integrations** and picks events: `contact.created`, `contact.updated`, `task.created`, `task.updated`, `task.completed`. The signing secret is shown once. Private and internal addresses are refused.
+An admin adds an `https://` address in **Settings > CRM sync > Any other system** and picks events: `contact.created`, `contact.updated`, `task.created`, `task.updated`, `task.completed`. The signing secret is shown once. Private and internal addresses are refused.
 
 Each request has these headers:
 
@@ -139,7 +166,7 @@ const expected = "v1=" + crypto.createHmac("sha256", secret).update(`${timestamp
 const ok = signature.length === expected.length && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
 ```
 
-Refuse timestamps older than five minutes, and ignore a delivery ID you have already handled. Any 2xx answer counts as received. Everything else is retried up to five times, and the log is in **Integrations**.
+Refuse timestamps older than five minutes, and ignore a delivery ID you have already handled. Any 2xx answer counts as received. Everything else is retried up to five times, and the log is on the same page.
 
 ## Maps and billing
 

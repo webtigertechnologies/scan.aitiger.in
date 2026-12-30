@@ -12,7 +12,7 @@ export default async function Page() {
   return (
     <div className="narrow stack-l">
       <Head title="Connect WhatsApp" sub="You sign in to Meta in its own window. This app never sees your Meta password." />
-      {!c.can("ADMIN") ? <p className="note">Only administrators can connect WhatsApp.</p> : !metaConfigured() ? <p className="note warn">This server is not ready for WhatsApp yet. <Link href="/integrations">See what is missing</Link></p> : (
+      {!c.can("ADMIN") ? <p className="note">Only administrators can connect WhatsApp.</p> : !metaConfigured() ? <p className="note warn">This server is not ready for WhatsApp yet. <Link href="/settings/whatsapp">See what is missing</Link></p> : (
         <Card title="Before you start">
           <ul style={{ margin: 0, paddingLeft: 20 }}>
             <li>Use a Facebook login that can manage your company&apos;s Meta Business portfolio.</li>

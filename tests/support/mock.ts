@@ -5,6 +5,7 @@
  */
 import { createSocket } from "node:dgram";
 import { createServer, type IncomingMessage } from "node:http";
+import { crmMock, type SentMail, startSmtp } from "./mock-services";
 
 type Json = Record<string, unknown>;
 type Tpl = { id: string; name: string; language: string; status: string; category: string; components: Json[]; parameter_format: string };
@@ -41,6 +42,9 @@ export function startMock(port: number) {
   const names = new Map<string, string[]>();
   const dns = startDns(port + 1, names);
   const base = `http://localhost:${port}`;
+  const mails: SentMail[] = [];
+  const smtp = startSmtp(port + 2, mails);
+  const others = crmMock(mails);
   let n = 100;
   const log: Hit[] = [];
   const fail = new Map<string, { times: number; status: number; body: Json | null }>();
@@ -174,9 +178,10 @@ export function startMock(port: number) {
     const body = type.includes("json") && raw.length ? (JSON.parse(raw.toString()) as Json) : null;
     const [first, ...rest] = url.pathname.slice(1).split("/");
     const path = rest.join("/");
-    const send = (status: number, b: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(b));
+    const send = (status: number, b: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(status === 204 ? undefined : JSON.stringify(b));
     if (first === "_log") return send(200, log);
-    if (first === "_state") return send(200, { sheets: [...sheets.values()], people: [...people.values()], events: [...events.values()] });
+    if (first === "_state") return send(200, { sheets: [...sheets.values()], people: [...people.values()], events: [...events.values()], ...others.state() });
+    if (first === "_forget-microsoft") return others.forgetMicrosoft(), send(200, {});
     if (first === "_fail") {
       const f = body as { path: string; times: number; status: number; body: Json | null };
       return fail.set(f.path, f), send(200, {});
@@ -202,8 +207,9 @@ export function startMock(port: number) {
       f[1].times--;
       return f[1].status === 0 ? void res.destroy() : send(f[1].status, f[1].body);
     }
-    const r = first?.startsWith("v") ? meta(req.method!, path, url.searchParams, token, body, raw, type) : google(req.method!, first!, path, body, new URLSearchParams(raw.toString()));
+    const other = others.find(first!);
+    const r = other ? other(req.method!, path, url.searchParams, token, body, new URLSearchParams(raw.toString()), raw.toString()) : first?.startsWith("v") ? meta(req.method!, path, url.searchParams, token, body, raw, type) : google(req.method!, first!, path, body, new URLSearchParams(raw.toString()));
     send(r.status ?? 200, r.body);
   });
-  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => (server.close(), dns.close()) })));
+  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => (server.close(), dns.close(), smtp.close()) })));
 }

@@ -21,6 +21,8 @@ export default async function setup() {
     ...TEST_META,
     GOOGLE_CLIENT_ID: "test-client",
     GOOGLE_CLIENT_SECRET: "test-secret",
+    MICROSOFT_CLIENT_ID: "test-ms-client",
+    MICROSOFT_CLIENT_SECRET: "test-ms-secret",
     TEST_PROVIDER_BASE_URL: mock.base,
     DNS_SERVER: "127.0.0.1:3191",
     OBJECT_STORAGE_PATH: mkdtempSync(join(tmpdir(), "cardloop-test-")),

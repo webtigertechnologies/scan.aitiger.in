@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionButton, ActionForm, Modal } from "@/components/client";
 import { EmailForm, MergeForm, StartChat } from "@/components/contacts";
+import { SelfieMaker } from "@/components/selfie";
+import { ReadyMessages } from "@/components/settings-forms";
 import { TaskDone, TaskForm } from "@/components/tasks";
 import { Badge, Card, Empty, Field, Head, words } from "@/components/ui";
 import { emailConfigured } from "@/server/adapters/email";
@@ -9,15 +11,21 @@ import { db } from "@/server/db";
 import { pageCtx, search } from "@/server/page";
 import { nameMap, teamOptions } from "@/server/services/accounts";
 import { contactVars, getContact } from "@/server/services/contacts";
+import { providerName } from "@/server/services/integrations";
+import { mailboxOf } from "@/server/services/mailbox";
+import { cardLink, prefsOf } from "@/server/services/prefs";
 
 export const metadata = { title: "Contact" };
-const SOURCE: Record<string, string> = { manual: "Added by hand", scan: "Card scan", import: "CSV import", whatsapp: "WhatsApp", digital_card: "Digital card" };
+const SOURCE: Record<string, string> = { manual: "Added by hand", scan: "Card scan", import: "Imported from a file", whatsapp: "WhatsApp", digital_card: "Digital card" };
 export default async function Page({ params, searchParams }: PageProps<"/contacts/[id]">) {
   const c = await pageCtx();
   const x = await getContact(c.orgId, (await params).id).catch(() => notFound());
   const s = await search(searchParams);
   const w = { organisationId: c.orgId, contactId: x.id };
-  const [notes, files, tasks, activity, consent, emails, chats, scan, templates, links, assigned, team, names] = await Promise.all([
+  const [prefs, link, mailbox, notes, files, tasks, activity, consent, emails, chats, scan, templates, links, assigned, team, names] = await Promise.all([
+    prefsOf(c.orgId, c.userId),
+    cardLink(c.orgId, c.userId),
+    mailboxOf(c.orgId, c.userId),
     db.contactNote.findMany({ where: { ...w, deletedAt: null }, orderBy: { createdAt: "desc" } }),
     db.attachment.findMany({ where: w, orderBy: { createdAt: "desc" } }),
     db.task.findMany({ where: w, orderBy: [{ status: "asc" }, { dueAt: { sort: "asc", nulls: "last" } }], take: 50 }),
@@ -39,16 +47,23 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
   const side = (k: string) => (typeof src[k] === "string" ? <span className="small soft"> (card {src[k] as string})</span> : null);
   const phones = x.methods.filter((m) => m.kind === "PHONE");
   const mails = x.methods.filter((m) => m.kind === "EMAIL");
+  const vars = contactVars(x, c.user.name);
+  const share = edit && !x.archivedAt && (
+    <>
+      {phones.length > 0 && <Modal label="Send on WhatsApp" title={`Send to ${x.name}`}><ReadyMessages messages={prefs.messages} vars={{ ...vars, "card.link": link }} phones={phones.map((m) => ({ value: m.value, digits: m.normalized.replace(/\D/g, "") }))} /></Modal>}
+      <Modal label="Take a selfie" title={`Selfie with ${x.name}`}><SelfieMaker contactId={x.id} name={x.name} frame={{ ...prefs.frame, line1: prefs.frame.line1 || c.user.name }} /></Modal>
+    </>
+  );
   return (
     <>
       <Head title={x.name} sub={[x.title, x.company].filter(Boolean).join(", ")}>
         <Badge s={x.leadStatus} />
         {edit && <Link className="btn primary" href={`/contacts/${x.id}/edit`}>Edit</Link>}
         {edit && (phones.length > 0 || chats.length > 0) && (chats[0] ? <Link className="btn" href={`/inbox?c=${chats[0].id}`}>Open WhatsApp chat</Link> : <StartChat contactId={x.id} />)}
-        {edit && mails.length > 0 && emailConfigured() && <Modal label="Email" title={`Email ${x.name}`}><EmailForm id={x.id} emails={mails.map((m) => m.normalized)} templates={templates} files={files.filter((f) => f.kind !== "card")} vars={contactVars(x, c.user.name) as Record<string, string>} /></Modal>}
+        {edit && mails.length > 0 && (mailbox ? true : emailConfigured()) && <Modal label="Email" title={`Email ${x.name}`}><EmailForm id={x.id} emails={mails.map((m) => m.normalized)} templates={templates} files={files.filter((f) => f.kind !== "card")} vars={vars as Record<string, string>} /></Modal>}
         <a className="btn" href={`/api/v1/contacts/${x.id}/vcard`} download>Save to phone</a>
       </Head>
-      {s.saved && <p className="note good" role="status">Contact saved.</p>}
+      {s.saved ? <div className="note good row between"><span role="status">Contact saved. Stay in touch:</span><span className="row">{share}</span></div> : share && <div className="row">{share}</div>}
       {x.archivedAt && <div className="note warn row between"><span>{x.mergedIntoId ? <>This record was merged into <Link href={`/contacts/${x.mergedIntoId}`}>another contact</Link>.</> : `Archived on ${c.day(x.archivedAt)}.`}</span>{edit && <ActionButton to={`contacts/${x.id}/archive`} body={{ archived: false }}>Restore</ActionButton>}</div>}
       <div className="cols">
         <div className="stack-l">
@@ -75,7 +90,7 @@ export default async function Page({ params, searchParams }: PageProps<"/contact
               <dt>Owner</dt><dd>{x.ownerId ? names.get(x.ownerId) : "Nobody"}{assigned.length > 1 && <span className="small soft"> (changed {assigned.length - 1} {assigned.length === 2 ? "time" : "times"})</span>}</dd>
               <dt>Source</dt><dd>{SOURCE[x.source] ?? words(x.source)}, {c.day(x.createdAt)}</dd>
               {x.tags.length > 0 && <><dt>Tags</dt><dd className="row" style={{ gap: 5 }}>{x.tags.map((t) => <Link key={t.tagId} className="tag" href={`/contacts?tag=${encodeURIComponent(t.tag.name)}`}>#{t.tag.name}</Link>)}</dd></>}
-              {links.length > 0 && <><dt>Synced to</dt><dd>{links.map((l) => words(l.connection.provider)).join(", ")}</dd></>}
+              {links.length > 0 && <><dt>Synced to</dt><dd>{links.map((l) => providerName(l.connection.provider)).join(", ")}</dd></>}
             </dl>
           </Card>
           <Card title="WhatsApp permission">

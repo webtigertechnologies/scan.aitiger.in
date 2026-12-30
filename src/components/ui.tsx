@@ -12,7 +12,7 @@ export const Logo = () => (
 const TONE: Record<string, string> = {
   CONNECTED: "good", APPROVED: "good", DONE: "good", SAVED: "good", DELIVERED: "good", READ: "good", READY: "good", ACTIVE: "good", WON: "good", SENT: "good", GREEN: "good", PAID: "good",
   PENDING: "warn", ACTION_NEEDED: "warn", NEEDS_REVIEW: "warn", WARM: "warn", YELLOW: "warn", UNKNOWN: "warn", PAUSED: "warn", IN_APPEAL: "warn", NOT_CONFIGURED: "warn", PENDING_REVIEW: "warn", HIGH: "warn",
-  FAILED: "bad", RESTRICTED: "bad", REJECTED: "bad", HOT: "bad", OVERDUE: "bad", SUSPENDED: "bad", DELETING: "warn", RED: "bad", BOUNCED: "bad", DISABLED: "bad",
+  FAILED: "bad", RESTRICTED: "bad", REJECTED: "bad", HOT: "bad", OVERDUE: "bad", SUSPENDED: "bad", DELETING: "warn", RED: "bad", BOUNCED: "bad", DISABLED: "bad", CANCELLED: "warn",
   QUEUED: "info", PROCESSING: "info", NEW: "info", IN_PROGRESS: "info", SENDING: "info", RUNNING: "info", COLD: "info",
 };
 export const words = (s: string) => {

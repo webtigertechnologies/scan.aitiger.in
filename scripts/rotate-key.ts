@@ -13,6 +13,7 @@ for (const g of await db.integrationConnection.findMany({ where: { OR: [{ access
   await db.integrationConnection.update({ where: { id: g.id }, data: { accessTokenEnc: again(g.accessTokenEnc, context), refreshTokenEnc: again(g.refreshTokenEnc, context) } });
 }
 for (const w of await db.webhookEndpoint.findMany()) await db.webhookEndpoint.update({ where: { id: w.id }, data: { secretEnc: again(w.secretEnc, `webhook:${w.organisationId}`)! } });
+for (const m of await db.mailbox.findMany()) await db.mailbox.update({ where: { id: m.id }, data: { secretEnc: again(m.secretEnc, `mailbox:${m.organisationId}:${m.userId}`)! } });
 console.log(`Re-encrypted ${done} stored values. ENCRYPTION_KEY_PREVIOUS can now be emptied.`);
 await db.$disconnect();
 process.exit(0);

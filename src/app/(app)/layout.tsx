@@ -5,11 +5,13 @@ import { MODULES, type ModuleKey } from "@/lib/modules";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { pageCtx } from "@/server/page";
+import { supportWaiting } from "@/server/services/support";
 
 export default async function Shell({ children }: { children: React.ReactNode }) {
   const c = await pageCtx();
   const o = { organisationId: c.orgId };
-  const [review, unread, overdue, notes, orgs, org] = await Promise.all([
+  const [help, review, unread, overdue, notes, orgs, org] = await Promise.all([
+    c.user.isPlatformAdmin ? supportWaiting() : 0,
     db.cardScan.count({ where: { ...o, status: { in: ["NEEDS_REVIEW", "FAILED"] } } }),
     db.whatsAppConversation.count({ where: { ...o, isAssistant: false, resolvedAt: null, unreadCount: { gt: 0 } } }),
     db.task.count({ where: { ...o, ownerId: c.userId, status: { in: ["OPEN", "IN_PROGRESS"] }, dueAt: { lt: new Date() } } }),
@@ -27,9 +29,9 @@ export default async function Shell({ children }: { children: React.ReactNode })
         <Nav
           groups={[
             { items: [{ href: "/", label: "Today" }, { href: "/scans", label: "Card scans", count: review }, { href: "/contacts", label: "Contacts" }, { href: "/tasks", label: "Follow-ups", count: overdue }, { href: "/inbox", label: "WhatsApp inbox", count: unread }, { href: "/profile", label: "My profile" }] },
-            { title: "Manage", items: [{ href: "/templates", label: "Templates" }, { href: "/reports", label: "Reports" }, { href: "/team", label: "Team" }, { href: "/integrations", label: "Integrations" }, ...(c.can("ADMIN") ? [{ href: "/jobs", label: "Background jobs" }] : []), { href: "/settings", label: "Settings" }] },
+            { title: "Manage", items: [{ href: "/templates", label: "Templates" }, { href: "/reports", label: "Reports" }, { href: "/team", label: "Team" }, { href: "/settings", label: "Settings" }] },
             ...(extra.length ? [{ title: "Extras", items: extra }] : []),
-            ...(c.user.isPlatformAdmin ? [{ title: "Service", items: [{ href: "/admin", label: "Super admin" }] }] : []),
+            ...(c.user.isPlatformAdmin ? [{ title: "Service", items: [{ href: "/admin", label: "Super admin", count: help }] }] : []),
           ]}
         />
       </Side>
@@ -50,8 +52,8 @@ export default async function Shell({ children }: { children: React.ReactNode })
           </Modal>
           <ActionButton to="auth/signout" next="/signin">Sign out</ActionButton>
         </header>
-        {env().TEST_PROVIDER_BASE_URL && <p className="note bad" role="alert" style={{ borderRadius: 0 }}>Test mode: Meta and Google calls go to a local stand-in, so nothing here reaches real people. Remove TEST_PROVIDER_BASE_URL to use the real services.</p>}
-        {org.deletionRequestedAt && <p className="note bad" style={{ borderRadius: 0 }}>This workspace will be deleted for good on {c.day(new Date(org.deletionRequestedAt.getTime() + 7 * 86400_000))}. An owner can cancel this in <Link href="/settings#data">Settings</Link>.</p>}
+        {env().TEST_PROVIDER_BASE_URL && <p className="note bad" role="alert" style={{ borderRadius: 0 }}>Test mode: calls to outside services go to a local stand-in, so nothing here reaches real people. Remove TEST_PROVIDER_BASE_URL to use the real services.</p>}
+        {org.deletionRequestedAt && <p className="note bad" style={{ borderRadius: 0 }}>This workspace will be deleted for good on {c.day(new Date(org.deletionRequestedAt.getTime() + 7 * 86400_000))}. An owner can cancel this in <Link href="/settings/privacy">Settings</Link>.</p>}
         <main id="main" className="main">{children}</main>
       </div>
     </div>

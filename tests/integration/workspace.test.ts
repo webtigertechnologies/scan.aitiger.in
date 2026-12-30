@@ -158,7 +158,7 @@ describe("follow-ups", () => {
 });
 
 describe("every screen", () => {
-  const PAGES = ["/", "/contacts", "/contacts?ask=hot", "/contacts/new", "/contacts/import", "/scans", "/tasks", "/tasks?view=calendar", "/inbox", "/templates", "/templates?tab=automations", "/templates?tab=log", "/templates?tab=optouts", "/templates?tab=email", "/reports", "/reports?days=90", "/team", "/integrations", "/integrations/whatsapp", "/jobs", "/settings", "/meetings", "/nearby", "/profile", "/events", "/referrals"];
+  const PAGES = ["/", "/contacts", "/contacts?ask=hot", "/contacts/new", "/scans", "/tasks", "/tasks?view=calendar", "/inbox", "/templates", "/templates?tab=automations", "/templates?tab=log", "/templates?tab=optouts", "/templates?tab=email", "/reports", "/reports?days=90", "/team", "/integrations/whatsapp", "/settings", ...["email", "selfie", "sheets", "calendar", "google-contacts", "import", "whatsapp", "whatsapp-follow-ups", "crm", "event", "names", "messages", "analytics", "enquiries", "support", "privacy", "ai", "fair-usage", "services", "account", "workspace", "jobs"].map((x) => `/settings/${x}`), "/meetings", "/nearby", "/profile", "/events", "/referrals"];
   it("opens for an owner, with a script policy that has no inline allowance", async () => {
     const p = await signUp("Pages Co");
     expect((await p.page("/meetings")).status).toBe(404);
@@ -175,7 +175,8 @@ describe("every screen", () => {
   it("shows WhatsApp as not connected", async () => {
     const p = await signUp("No WhatsApp Co");
     expect((await p.page("/inbox")).html).toContain("WhatsApp is not connected");
-    expect((await p.page("/integrations")).html).toContain("Not connected");
+    expect((await p.page("/settings/whatsapp")).html).toContain("Not connected");
+    for (const [old, now] of [["/integrations", "/settings"], ["/jobs", "/settings/jobs"], ["/contacts/import", "/settings/import"]]) expect((await p.page(old!)).res.headers.get("location"), old).toContain(now);
   });
 });
 
@@ -184,7 +185,7 @@ describe("workspace data", () => {
     const p = await signUp("Export Co");
     await p.ok("POST", "contacts", contact("Exported Person"));
     await p.ok("POST", "workspace/export");
-    const href = await until("the export", async () => /\/api\/v1\/attachments\/[a-z0-9]+/.exec((await p.page("/settings")).html)?.[0]);
+    const href = await until("the export", async () => /\/api\/v1\/attachments\/[a-z0-9]+/.exec((await p.page("/settings/privacy")).html)?.[0]);
     const all = await (await p.raw("GET", href)).json();
     expect(all.contacts.map((c: { name: string }) => c.name)).toEqual(["Exported Person"]);
     expect(JSON.stringify(all)).not.toContain("passwordHash");

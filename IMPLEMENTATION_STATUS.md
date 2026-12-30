@@ -15,7 +15,8 @@ Last updated: 30 December 2026
 7. ✓ Dashboard, reports, team, settings, failed jobs, optional modules
 8. ✓ Docker, HTTPS, backup, restore, documentation
 9. ✓ Super admin panel: workspaces, plans, suspension, accounts, admin log
-10. Waiting: real credentials, then a live check of each service
+10. ✓ Everything under Settings: own mailbox, selfie frame, CRM sync, preferences, analytics, enquiries, support
+11. Waiting: real credentials, then a live check of each service
 
 ## How each part was checked
 
@@ -31,9 +32,12 @@ Last updated: 30 December 2026
 | Backup, restore, key rotation | Run on real data. After deliberate damage the restore matched the original. |
 | My profile: digital card, public page, inquiries | Automated tests, and by hand in a browser at desktop and phone size |
 | Own domain for a card | Tested with a **stand-in for DNS** and with Caddy using a local certificate. **No real domain has been connected.** |
-| SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
+| Own mailbox (password and Microsoft sign-in), email after a scan, HubSpot, Zoho CRM, Salesforce | Automated tests against **local stand-ins**. No real mailbox or CRM has been connected. |
+| Preferences, selfie frame, Excel import, visits, enquiries, support chat, light and dark | Automated tests, and by hand in a browser at desktop and phone size |
+| Translating cards | One test against a **stand-in** for Anthropic. Never run on a real card. |
+| Server SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
-Test totals: 83 unit tests and 65 full-app tests.
+Test totals: 88 unit tests and 83 full-app tests.
 
 ## Needed from the owner
 
@@ -43,6 +47,10 @@ Test totals: 83 unit tests and 65 full-app tests.
 | WhatsApp | Meta app ID, a **newly reset** app secret, Embedded Signup configuration ID, Advanced Access for `whatsapp_business_management` and `whatsapp_business_messaging`, a test number, payment method |
 | Google | OAuth client ID and secret, then Google's verification |
 | Email | SMTP account and DNS records |
+| Outlook mailboxes | A Microsoft app registration |
+| HubSpot, Zoho CRM, Salesforce | An account at each one you want to offer, to try it for real |
+| Support chat | Someone who is super admin and answers |
+| Fair use | Your own limits and terms. The page shows only the plan and use the app already counts. |
 | AI, voice, Vision (optional) | API keys |
 | S3 storage, maps (optional) | Bucket and keys, map key |
 | Billing | A provider, prices and terms. The checkout then has to be built. |
@@ -53,13 +61,14 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 
 - Checking a GST number against the government's register (needs a paid service)
 - Showing Google ratings on a card (needs a Google Places key)
-- WhatsApp campaigns to many people
+- WhatsApp campaigns to many people, message sequences and flows
 - Checkout and payments
 - Two-step sign-in (only prepared in the data model)
 - Collecting email bounces that arrive later
 - Creating templates with media headers, and carousel, authentication, flow or catalogue templates
 - Reading changes back from Google Sheets or importing events from Google Calendar
-- Native connections to specific CRMs
+- Reading changes back from HubSpot, Zoho CRM or Salesforce
+- A public or shared link to a contact list. Google Sheets sharing or a download does this.
 
 ## Decisions made on the way
 

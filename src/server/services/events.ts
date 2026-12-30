@@ -6,7 +6,7 @@ import { enqueue } from "../queues";
  * first, so a queue outage delays the work and the worker's sweep finds it.
  */
 export async function contactChanged(orgId: string, contactId: string, event: "contact.created" | "contact.updated") {
-  await queueSync(orgId, "contact", contactId, ["google_sheets", "google_contacts"]);
+  await queueSync(orgId, "contact", contactId, ["google_sheets", "google_contacts", "hubspot", "zoho_crm", "salesforce"]);
   const c = await db.contact.findFirst({ where: { id: contactId, organisationId: orgId }, include: { methods: true, addresses: true, tags: { include: { tag: true } } } });
   if (!c) return;
   await queueWebhooks(orgId, event, {

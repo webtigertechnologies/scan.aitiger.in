@@ -8,7 +8,7 @@ export function InquiryForm({ slug, owner, email, message }: { slug: string; own
   async function go(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (s.busy) return;
-    const body = formJson(e.currentTarget);
+    const body = { ...formJson(e.currentTarget), kind: "inquiry" };
     set({ busy: true });
     await call("POST", `public/profiles/${slug}/inquiry`, body).then(() => set({ ok: true }), (x) => set({ error: messageOf(x) }));
   }

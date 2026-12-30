@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { vcard } from "@/lib/vcard";
-import { clientIp } from "../../auth/session";
+import { clientIp, currentSession } from "../../auth/session";
+import { db } from "../../db";
 import { env } from "../../env";
 import { AppError, badRequest, forbidden, notFound } from "../../errors";
 import { withinLimit } from "../../redis";
-import { cardInput, cardMedia, checkDomain, inquiryInput, myCard, publicCard, publicCardByHost, receiveInquiry, removeDomain, saveCard, saveCardMedia, setDomain, setPublished } from "../../services/cards";
+import { cardInput, cardMedia, checkDomain, countClick, inquiryInput, myCard, publicCard, publicCardByHost, receiveInquiry, removeDomain, saveCard, saveCardMedia, setDomain, setPublished } from "../../services/cards";
 import { readUpload } from "../../services/files";
 import { api, open } from "../router";
 
@@ -27,7 +28,19 @@ api.put("profile/domain", { ...OWN, limit: 20, body: z.object({ host: z.string()
 api.post("profile/domain/check", { ...OWN, limit: 10 }, ({ ctx }) => checkDomain(ctx));
 api.del("profile/domain", OWN, ({ ctx }) => removeDomain(ctx));
 
+api.post("profile/ask-visitors", { ...OWN, body: z.object({ on: z.boolean() }) }, async ({ ctx, body }) => {
+  await db.digitalProfile.update({ where: { id: (await myCard(ctx)).id }, data: { askVisitors: body.on } });
+});
+api.post("profile/enquiries/read", { ...OWN, body: z.object({ id: z.string().optional() }) }, async ({ ctx, body }) => {
+  await db.profileInquiry.updateMany({ where: { profile: { organisationId: ctx.orgId, userId: ctx.userId }, readAt: null, ...(body.id ? { id: body.id } : {}) }, data: { readAt: new Date() } });
+});
+
 // ───────── Public ─────────
+/** Only the card's own page may write, on the app's address or on the card's own domain. */
+function ownPage(p: Awaited<ReturnType<typeof load>>, req: Request) {
+  const from = req.headers.get("origin");
+  if (from !== new URL(env().APP_URL).origin && !(p.domain?.verifiedHost && from === `https://${p.domain.verifiedHost}`)) throw forbidden("This request came from another site.");
+}
 const load = async (s: string) => {
   const p = await publicCard(s);
   if (!p) throw notFound("Card");
@@ -43,16 +56,23 @@ open.get("public/profiles/:slug/vcard", {}, async ({ params }) => {
   return new Response(body, { headers: { "content-type": "text/vcard; charset=utf-8", "content-disposition": `attachment; filename="${s}.vcf"` } });
 });
 open.get("public/profiles/:slug/media/:id", {}, async ({ params, req }) => cardMedia(await load(params.slug!), params.id!, req.headers.get("range")));
-open.post("public/profiles/:slug/inquiry", { external: true, body: inquiryInput.extend({ leave_empty: z.string().max(200).default("") }) }, async ({ params, body, req }) => {
+open.post("public/profiles/:slug/inquiry", { external: true, body: inquiryInput.extend({ kind: z.enum(["inquiry", "visitor"]).default("inquiry"), leave_empty: z.string().max(200).default("") }) }, async ({ params, body, req }) => {
   const p = await load(params.slug!);
-  const from = req.headers.get("origin");
-  if (from !== new URL(env().APP_URL).origin && !(p.domain?.verifiedHost && from === `https://${p.domain.verifiedHost}`)) throw forbidden("This request came from another site.");
+  ownPage(p, req);
   const ip = await clientIp();
   const fine = (ip === "direct" || (await withinLimit(`inquiry:ip:${ip}`, 5, 600))) && (await withinLimit(`inquiry:card:${p.id}`, 60, 3600));
   if (!fine) throw new AppError(429, "rate_limited", "Too many messages were sent. Try again later.");
   // People cannot see this field. Whoever fills it in is a robot, and is not told.
   if (body.leave_empty) return;
-  await receiveInquiry(p, body);
+  await receiveInquiry(p, body, body.kind);
+});
+open.post("public/profiles/:slug/click", { external: true, body: z.object({ name: z.string().max(60) }) }, async ({ params, body, req }) => {
+  const p = await load(params.slug!);
+  ownPage(p, req);
+  const ip = await clientIp();
+  // Too many is not an error to the visitor. The extra ones are just not counted.
+  if ((ip !== "direct" && !(await withinLimit(`click:ip:${ip}`, 60, 60))) || !(await withinLimit(`click:card:${p.id}`, 600, 60))) return;
+  await countClick(p, body.name, { agent: req.headers.get("user-agent") ?? "", viewer: (await currentSession())?.userId ?? null });
 });
 /** Caddy asks this before it gets a certificate for a domain it does not know. */
 open.get("public/domains/check", { query: z.object({ domain: z.string().max(253) }) }, async ({ query }) => {

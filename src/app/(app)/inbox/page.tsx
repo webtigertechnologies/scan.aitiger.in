@@ -27,8 +27,8 @@ export default async function Page({ searchParams }: PageProps<"/inbox">) {
   return (
     <>
       <Head title="WhatsApp inbox" />
-      {!conn && <div className="note warn">WhatsApp is not connected, so messages cannot be sent or received. {c.can("ADMIN") ? <Link href="/integrations">Connect it in Integrations</Link> : "Ask an administrator to connect it."}</div>}
-      {conn && conn.status !== "CONNECTED" && <div className="note warn"><strong>{words(conn.status)}.</strong> {conn.statusReason} <Link href="/integrations">Open Integrations</Link></div>}
+      {!conn && <div className="note warn">WhatsApp is not connected, so messages cannot be sent or received. {c.can("ADMIN") ? <Link href="/settings/whatsapp">Connect it in Settings</Link> : "Ask an administrator to connect it."}</div>}
+      {conn && conn.status !== "CONNECTED" && <div className="note warn"><strong>{words(conn.status)}.</strong> {conn.statusReason} <Link href="/settings/whatsapp">Open its settings</Link></div>}
       {!total && !s.c ? <div className="card"><Empty>Conversations with customers appear here when they message your WhatsApp Business number, or when you message a contact.</Empty></div> : (
         <>
           <AutoRefresh every={5000} />

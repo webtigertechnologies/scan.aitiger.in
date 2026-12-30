@@ -49,8 +49,10 @@ type FormProps = {
   className?: string;
   reset?: boolean;
   onDone?: (r: Record<string, unknown>) => void;
+  /** Reshapes the values before they are sent. */
+  transform?: (f: Record<string, unknown>) => Record<string, unknown>;
 };
-export function ActionForm({ to, method = "POST", submit = "Save", busy, done, next, files, danger, extra, children, className = "stack", reset, onDone }: FormProps) {
+export function ActionForm({ to, method = "POST", submit = "Save", busy, done, next, files, danger, extra, children, className = "stack", reset, onDone, transform }: FormProps) {
   const router = useRouter();
   const [state, set] = useState<{ busy?: boolean; error?: string; ok?: string }>({});
   async function go(e: FormEvent<HTMLFormElement>) {
@@ -59,7 +61,7 @@ export function ActionForm({ to, method = "POST", submit = "Save", busy, done, n
     const f = e.currentTarget;
     set({ busy: true });
     try {
-      const r = await call(method, to, files ? new FormData(f) : { ...formJson(f), ...extra });
+      const r = await call(method, to, files ? new FormData(f) : { ...(transform ?? ((x) => x))(formJson(f)), ...extra });
       if (reset) f.reset();
       set({ ok: done });
       onDone?.(r);

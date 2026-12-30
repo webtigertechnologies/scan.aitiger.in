@@ -1,21 +1,37 @@
 import type { Extraction } from "@/lib/card-parse";
-import { extractCard } from "../adapters/ai";
+import { applyCase } from "@/lib/prefs";
+import { aiConfigured, extractCard, translateCard } from "../adapters/ai";
 import type { Actor } from "../audit";
 import { db } from "../db";
 import { AppError, badRequest, notFound, PermanentError } from "../errors";
+import { log } from "../logger";
 import { enqueue } from "../queues";
 import { createContact, fillContact, findDuplicates } from "./contacts";
 import { readFileData } from "./files";
+import { sendCardEmail } from "./mailbox";
+import { prefsOf } from "./prefs";
 import type { ContactInput } from "./schemas";
 import { meter } from "./usage";
 
-export async function createScan(a: Actor, i: { frontId: string; backId?: string | null; note?: string | null; event?: string | null; source: string }) {
+export async function createScan(a: Actor, i: { frontId: string; backId?: string | null; note?: string | null; event?: string | null; source: string; waitMs?: number }) {
   await meter(a.orgId, "scans");
   const scan = await db.cardScan.create({
     data: { organisationId: a.orgId, createdById: a.userId, frontId: i.frontId, backId: i.backId, note: i.note, event: i.event, source: i.source },
   });
-  await enqueue("scan", "extract", { orgId: a.orgId, id: scan.id });
+  await enqueue("scan", "extract", { orgId: a.orgId, id: scan.id }, i.waitMs ? { delay: i.waitMs } : undefined);
   return scan;
+}
+
+/** Starts reading a card that was waiting for its back side. */
+export const readNow = (a: Actor, id: string) => enqueue("scan", "extract", { orgId: a.orgId, id });
+
+/** An earlier scan of exactly this photo, so sending it twice does not use up another scan. */
+export async function sameCard(orgId: string, sha256: string) {
+  const files = await db.attachment.findMany({ where: { organisationId: orgId, sha256 }, select: { id: true }, take: 50 });
+  if (!files.length) return null;
+  const s = await db.cardScan.findFirst({ where: { organisationId: orgId, frontId: { in: files.map((f) => f.id) }, status: { in: ["QUEUED", "PROCESSING", "NEEDS_REVIEW", "SAVED"] } }, include: { contact: { select: { id: true, name: true, archivedAt: true } } }, orderBy: { createdAt: "desc" } });
+  if (!s || s.contact?.archivedAt || (s.status === "SAVED" && !s.contact)) return null;
+  return { scanId: s.id, contactId: s.contact?.id ?? null, name: s.contact?.name ?? (s.extraction as Extraction | null)?.fields.name?.value ?? null };
 }
 
 export async function getScan(orgId: string, id: string) {
@@ -54,7 +70,16 @@ export async function processScan(id: string, lastAttempt: boolean) {
     const front = files.find((f) => f.id === scan.frontId);
     const back = files.find((f) => f.id === scan.backId);
     if (!front) throw new PermanentError("The card image is no longer stored.");
-    const r = await extractCard({ front: await readFileData(front), back: back ? await readFileData(back) : null });
+    const [org, prefs] = await Promise.all([db.organisation.findUniqueOrThrow({ where: { id: scan.organisationId }, select: { aiAllowed: true } }), prefsOf(scan.organisationId, scan.createdById)]);
+    const r = await extractCard({ front: await readFileData(front), back: back ? await readFileData(back) : null }, org.aiAllowed);
+    if (prefs.translate && org.aiAllowed && aiConfigured()) {
+      r.extraction = await translateCard(r.extraction).catch((err) => {
+        log.warn({ err, id }, "a card could not be translated");
+        return { ...r.extraction, issues: [...r.extraction.issues, "This card could not be translated. Its details are shown as printed."] };
+      });
+    }
+    const named = r.extraction.fields.name;
+    if (named) named.value = applyCase(prefs.nameCase, named.value);
     return await db.cardScan.update({
       where: { id },
       data: { status: "NEEDS_REVIEW", extraction: r.extraction, rawText: r.rawText, provider: r.provider, error: null },
@@ -91,7 +116,7 @@ export const sourcesOf = (e: Extraction | null) => (e ? { ...Object.fromEntries(
 
 /**
  * Turns a reviewed card into a contact. Likely duplicates stop the save until the
- * person picks: update the existing record, or keep both.
+ * person picks: update the existing record, or keep both. People can turn that question off.
  */
 export async function saveScan(a: Actor & { country: string }, id: string, input: ContactInput, choice: { action: "ask" | "new" } | { action: "update"; contactId: string }, source: string) {
   const scan = await getScan(a.orgId, id);
@@ -107,13 +132,14 @@ export async function saveScan(a: Actor & { country: string }, id: string, input
     });
     contactId = choice.contactId;
   } else {
-    if (choice.action === "ask") {
+    if (choice.action === "ask" && (await prefsOf(a.orgId, a.userId)).duplicates) {
       const duplicates = await findDuplicates(a.orgId, input, a.country);
       if (duplicates.length) throw new AppError(409, "duplicates", "This looks like someone you already saved.", { duplicates });
     }
     contactId = (await createContact(a, input, { source, scanId: id, fieldSources: sourcesOf(scan.extraction as Extraction | null) })).id;
   }
   await db.attachment.updateMany({ where: { organisationId: a.orgId, id: { in: [scan.frontId, scan.backId].filter((x): x is string => Boolean(x)) } }, data: { contactId } });
+  await sendCardEmail(a, contactId).catch((err) => log.error({ err, contactId }, "automatic email was not prepared"));
   await enqueue("whatsapp", "automation", { orgId: a.orgId, id: contactId, savedBy: a.userId }, { jobId: `auto-${id}` });
   return contactId;
 }

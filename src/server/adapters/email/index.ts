@@ -2,7 +2,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "../../env";
 import { PermanentError } from "../../errors";
 
-export type Mail = { to: string; subject: string; text: string; replyTo?: string; attachments?: { filename: string; content: Buffer; contentType: string }[] };
+export type Mail = { to: string; subject: string; text: string; replyTo?: string; headers?: Record<string, string>; attachments?: { filename: string; content: Buffer; contentType: string }[] };
 export interface EmailAdapter {
   send(m: Mail): Promise<{ id: string }>;
 }
@@ -24,7 +24,7 @@ export const smtp: EmailAdapter = {
       disableUrlAccess: true,
     });
     try {
-      const r = await transport.sendMail({ from: e.EMAIL_FROM, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, attachments: m.attachments });
+      const r = await transport.sendMail({ from: e.EMAIL_FROM, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, headers: m.headers, attachments: m.attachments });
       return { id: r.messageId };
     } catch (err) {
       const code = (err as { responseCode?: number }).responseCode;

@@ -37,6 +37,10 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: optional,
   GOOGLE_REDIRECT_URI: optional,
 
+  /** Lets people connect Outlook and Microsoft 365 mailboxes. */
+  MICROSOFT_CLIENT_ID: optional,
+  MICROSOFT_CLIENT_SECRET: optional,
+
   EMAIL_PROVIDER: z.enum(["none", "smtp"]).default("none"),
   EMAIL_FROM: optional,
   SMTP_HOST: optional,
@@ -89,4 +93,5 @@ export const missingMeta = () => {
   const e = env();
   return (["META_APP_ID", "META_APP_SECRET", "META_EMBEDDED_SIGNUP_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"] as const).filter((k) => !e[k]);
 };
+export const microsoftConfigured = () => Boolean(env().MICROSOFT_CLIENT_ID && env().MICROSOFT_CLIENT_SECRET);
 export const googleConfigured = () => Boolean(env().GOOGLE_CLIENT_ID && env().GOOGLE_CLIENT_SECRET);

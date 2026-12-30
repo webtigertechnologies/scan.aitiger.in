@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { call, messageOf } from "./client";
+import { ApiError, call, messageOf } from "./client";
 import { Field } from "./ui";
 
 /** Phone photos are often over the upload limit, so big ones are scaled in the browser first. */
@@ -25,15 +25,19 @@ function Pick({ label, file, set, required }: { label: string; file: File | null
     </div>
   );
 }
-export function ScanUploader({ bulk }: { bulk: boolean }) {
+type Same = { scanId: string; contactId: string | null };
+export function ScanUploader({ bulk, bothSides, event: tagged }: { bulk: boolean; bothSides: boolean; event: string }) {
   const router = useRouter();
   const [front, setFront] = useState<File | null>(null);
   const [back, setBack] = useState<File | null>(null);
-  const [state, set] = useState<{ busy?: string; error?: string }>({});
+  const [state, set] = useState<{ busy?: string; error?: string; same?: Same }>({});
+  const [showBack, setShowBack] = useState(bothSides);
+  const [oneSided, setOneSided] = useState(false);
   const [many, setMany] = useState(false);
   const [done, setDone] = useState<{ name: string; error?: string }[]>([]);
-  const send = async (f: File, b: File | null, note: string, event: string) => {
+  const send = async (f: File, b: File | null, note: string, event: string, again = false) => {
     const d = new FormData();
+    if (again) d.set("again", "1");
     d.set("front", await shrink(f));
     if (b) d.set("back", await shrink(b));
     d.set("note", note);
@@ -43,6 +47,7 @@ export function ScanUploader({ bulk }: { bulk: boolean }) {
   return (
     <form className="card stack" onSubmit={async (e) => {
       e.preventDefault();
+      const again = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "again";
       const f = new FormData(e.currentTarget);
       const [note, event] = [String(f.get("note") ?? ""), String(f.get("event") ?? "")];
       set({ busy: "Uploading…" });
@@ -58,12 +63,13 @@ export function ScanUploader({ bulk }: { bulk: boolean }) {
         router.refresh();
         return;
       }
-      await send(front!, back, note, event).then((r) => router.push(`/scans/${r.id}`), (err) => set({ error: messageOf(err) }));
+      await send(front!, showBack && !oneSided ? back : null, note, event, again).then((r) => router.push(`/scans/${r.id}`), (err) => set({ error: messageOf(err), same: err instanceof ApiError && err.code === "already_scanned" ? (err.details as Same) : undefined }));
     }}>
       <div className="row between"><h2>Scan a card</h2>{bulk && <button type="button" className="btn sm" onClick={() => setMany(!many)}>{many ? "Scan one card" : "Scan several cards"}</button>}</div>
-      {many ? <Field label="Card photos" hint="One photo per card, front side only."><input type="file" name="many" accept="image/*" multiple required /></Field> : <div className="half"><Pick label="Front" file={front} set={setFront} required /><Pick label="Back (optional)" file={back} set={setBack} /></div>}
-      <div className="fields"><Field label="Where you met"><input name="event" placeholder="Event or place" maxLength={200} /></Field><Field label="Note"><input name="note" placeholder="What did you talk about?" maxLength={5000} /></Field></div>
-      {state.error && <p className="note bad" role="alert">{state.error}</p>}
+      {many ? <Field label="Card photos" hint="One photo per card, front side only."><input type="file" name="many" accept="image/*" multiple required /></Field> : <div className="half"><Pick label="Front" file={front} set={setFront} required />{showBack && !oneSided && <Pick label={bothSides ? "Back" : "Back (optional)"} file={back} set={setBack} required={bothSides} />}{!showBack && <div><button type="button" className="btn sm" onClick={() => setShowBack(true)}>Add the back side</button></div>}</div>}
+      {bothSides && !many && <label className="check"><input type="checkbox" checked={oneSided} onChange={(e) => setOneSided(e.target.checked)} /><span>This card has nothing on the back</span></label>}
+      <div className="fields"><Field label="Where you met" hint={tagged ? <>From your <Link href="/settings/event">event tag</Link>.</> : undefined}><input name="event" defaultValue={tagged} placeholder="Event or place" maxLength={200} /></Field><Field label="Note"><input name="note" placeholder="What did you talk about?" maxLength={5000} /></Field></div>
+      {state.same ? <div className="note warn row between" role="alert"><span>{state.error} It was not counted again.</span><span className="row"><Link className="btn sm" href={state.same.contactId ? `/contacts/${state.same.contactId}` : `/scans/${state.same.scanId}`}>Open it</Link><button className="btn sm" value="again" disabled={Boolean(state.busy)}>Scan it anyway</button></span></div> : state.error && <p className="note bad" role="alert">{state.error}</p>}
       {done.length > 0 && <ul className="small" role="status">{done.map((d, i) => <li key={i}>{d.name}: {d.error ?? "uploaded"}</li>)}</ul>}
       <div className="row"><button className="btn primary" disabled={Boolean(state.busy)}>{state.busy ?? "Read card"}</button></div>
     </form>

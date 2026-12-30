@@ -9,8 +9,8 @@ const load = cache(publicCardByHost);
 export async function generateMetadata({ params }: PageProps<"/d/[host]">): Promise<Metadata> {
   return cardMeta(await load(decodeURIComponent((await params).host)));
 }
-export default async function Page({ params }: PageProps<"/d/[host]">) {
+export default async function Page({ params, searchParams }: PageProps<"/d/[host]">) {
   const p = await load(decodeURIComponent((await params).host));
   if (!p) notFound();
-  return <PublicCardPage p={p} />;
+  return <PublicCardPage p={p} hint={String((await searchParams).s ?? "")} />;
 }

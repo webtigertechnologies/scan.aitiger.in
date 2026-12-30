@@ -26,7 +26,7 @@ async function tesseract() {
 }
 
 /** Runs on this server with bundled English data, so it needs no account and sends nothing out. */
-const local: OcrAdapter = {
+export const localOcr: OcrAdapter = {
   name: "Local OCR",
   async read(image, side) {
     const w = await tesseract();
@@ -86,4 +86,4 @@ type VisionReply = {
   }[];
 };
 
-export const ocr = (): OcrAdapter => (env().OCR_PROVIDER === "google_vision" ? googleVision : local);
+export const ocr = (): OcrAdapter => (env().OCR_PROVIDER === "google_vision" ? googleVision : localOcr);

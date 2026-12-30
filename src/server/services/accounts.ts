@@ -179,6 +179,7 @@ export async function updateMember(ctx: Ctx, membershipId: string, change: { rol
     await tx.membership.update({ where: { id: m.id }, data: change });
     if (change.status === "DEACTIVATED") {
       await tx.memberPhoneLink.deleteMany({ where: { organisationId: ctx.orgId, userId: m.userId } });
+      await tx.mailbox.deleteMany({ where: { organisationId: ctx.orgId, userId: m.userId } });
       await tx.reminder.updateMany({ where: { organisationId: ctx.orgId, userId: m.userId, status: "PENDING" }, data: { status: "CANCELLED" } });
     }
     await audit(ctx, change.role ? "team.role_change" : `team.${change.status === "ACTIVE" ? "reactivated" : "deactivated"}`, { type: "user", id: m.userId }, { from: m.role, to: change.role ?? m.role }, tx);
@@ -213,8 +214,10 @@ export async function deleteAccount(ctx: Ctx, password: string) {
     for (const m of await tx.membership.findMany({ where: { userId: user.id } })) await audit({ orgId: m.organisationId, userId: user.id }, "account.deleted", { type: "user", id: user.id }, undefined, tx);
     await tx.session.deleteMany({ where: { userId: user.id } });
     await tx.memberPhoneLink.deleteMany({ where: { userId: user.id } });
+    await tx.mailbox.deleteMany({ where: { userId: user.id } });
+    await tx.supportMessage.deleteMany({ where: { userId: user.id } });
     await tx.digitalProfile.deleteMany({ where: { userId: user.id } });
-    await tx.membership.updateMany({ where: { userId: user.id }, data: { status: "DEACTIVATED" } });
+    await tx.membership.updateMany({ where: { userId: user.id }, data: { status: "DEACTIVATED", prefs: {} } });
     // Shared records keep an author reference, but the personal details are gone.
     await tx.user.update({ where: { id: user.id }, data: { email: `deleted-${user.id}@invalid`, name: "Deleted user", passwordHash: "!", deletedAt: new Date() } });
   });

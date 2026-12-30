@@ -142,6 +142,18 @@ export function ContactsTable({ rows, team, canEdit, canManage, archived }: { ro
 }
 
 type Preview = { headers: string[]; mapping: Record<string, number>; total: number; sample: { row: number; name: string; company: string | null; duplicate: string | null; error: string | null }[]; duplicates: number; invalid: number; needsName: boolean };
+const quote = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+/** Excel files are opened in the browser and handed on as text, so both kinds take the same path. */
+async function asCsv(f: File) {
+  if (!/\.xlsx$/i.test(f.name)) {
+    if (/\.(xls|xlsm|xlsb|numbers|ods)$/i.test(f.name)) throw new Error("Save this file as .xlsx or .csv first, then choose it again.");
+    return f.text();
+  }
+  const { readSheet } = await import("read-excel-file/universal-single-thread");
+  const rows = await readSheet(f).catch(() => { throw new Error("This Excel file could not be opened. If it has a password, remove it first."); });
+  const cell = (v: unknown) => (v === null || v === undefined ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
+  return rows.map((r) => r.map((v) => quote(cell(v))).join(",")).join("\n");
+}
 export function ImportWizard({ fields }: { fields: Record<string, string> }) {
   const [csv, setCsv] = useState("");
   const [p, setP] = useState<Preview | null>(null);
@@ -168,8 +180,8 @@ export function ImportWizard({ fields }: { fields: Record<string, string> }) {
   return (
     <div className="stack">
       <div className="card stack">
-        <Field label="CSV file" hint="The first row must hold column names. Up to 2,000 contacts at a time.">
-          <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const t = await f.text(); setCsv(t); setP(null); await look(t); }} />
+        <Field label="Excel or CSV file" hint="The first sheet is used, and its first row must hold column names. Up to 2,000 contacts at a time.">
+          <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setP(null); setError(""); await asCsv(f).then((t) => { setCsv(t); return look(t); }, (x) => setError(messageOf(x))); }} />
         </Field>
         {busy && <p role="status">Checking the file…</p>}
         {error && <p className="note bad" role="alert">{error}</p>}

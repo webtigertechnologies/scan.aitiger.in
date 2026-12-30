@@ -112,7 +112,7 @@ export async function unusedCardMedia(before: Date) {
 // ───────── What visitors get ─────────
 
 async function publicBy(where: Prisma.DigitalProfileWhereUniqueInput) {
-  const p = await db.digitalProfile.findUnique({ where, include: { domain: true, organisation: { select: { suspendedAt: true, defaultCountry: true } } } });
+  const p = await db.digitalProfile.findUnique({ where, include: { domain: true, organisation: { select: { suspendedAt: true, defaultCountry: true, timezone: true } } } });
   if (!p?.published || p.organisation.suspendedAt) return null;
   const m = await db.membership.findUnique({ where: { organisationId_userId: { organisationId: p.organisationId, userId: p.userId } }, select: { status: true } });
   if (m?.status !== "ACTIVE") return null;
@@ -143,18 +143,61 @@ export async function cardMedia(p: PublicCard, fileId: string, range: string | n
 
 export const inquiryInput = z.object({ name: text(100).min(1, "Enter your name."), phone: text(40).min(5, "Enter your mobile number."), email: mail.default(""), message: text(1000).default("") });
 /** A visitor's message becomes a contact of the card's owner. A known person gets a note, and nothing saved about them changes. */
-export async function receiveInquiry(p: PublicCard, i: z.infer<typeof inquiryInput>) {
-  if (!p.card.inquiry.on) throw notFound("Form");
+export async function receiveInquiry(p: PublicCard, i: z.infer<typeof inquiryInput>, kind: "inquiry" | "visitor" = "inquiry") {
+  if (kind === "visitor" ? !p.askVisitors : !p.card.inquiry.on) throw notFound("Form");
   const country = p.organisation.defaultCountry;
   if (!normalizePhone(i.phone, country)?.valid) throw badRequest("Enter a valid mobile number, with the country code if it is from abroad.");
   const a = { orgId: p.organisationId, userId: p.userId, country };
-  const said = `Inquiry from the digital card.${i.message ? `\n\n${i.message}` : ""}`;
+  const said = `${kind === "visitor" ? "Left their details on the digital card." : "Inquiry from the digital card."}${i.message ? `\n\n${i.message}` : ""}`;
   const emails = i.email ? [i.email] : [];
   const known = (await findDuplicates(a.orgId, { name: i.name, phones: [i.phone], emails }, country)).find((d) => d.strong);
   let contactId = known?.id;
   if (contactId) await addNote(a, contactId, `${said}\n\nSent as: ${[i.name, i.phone, i.email].filter(Boolean).join(", ")}`, "digital_card");
   else contactId = (await createContact(a, contactInput.parse({ name: i.name, phones: [i.phone], emails, note: said }), { source: "digital_card" })).id;
-  await db.notification.create({ data: { organisationId: a.orgId, userId: a.userId, title: `New inquiry from ${i.name}`, body: i.message.slice(0, 140) || null, href: `/contacts/${contactId}` } });
+  await db.profileInquiry.create({ data: { organisationId: a.orgId, profileId: p.id, contactId, kind, name: i.name, phone: i.phone, email: i.email, message: i.message } });
+  await db.notification.create({ data: { organisationId: a.orgId, userId: a.userId, title: kind === "visitor" ? `${i.name} looked at your card` : `New inquiry from ${i.name}`, body: i.message.slice(0, 140) || null, href: `/contacts/${contactId}` } });
+}
+
+/** Everything on a card that a visitor can press. A name that is not on the card is not counted. */
+const clickable = (c: CardData) => new Set(["save", "call", "whatsapp", "email", "website", "product", "business", "pay", "reviews", ...SOCIAL_KEYS, ...c.buttons.map((b) => `button:${b.label}`)]);
+const ROBOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|facebookcatalog|whatsapp\/|telegram|headless|monitor|uptime|curl|wget|python|go-http/i;
+const SOURCES: [RegExp, string][] = [[/(^|\.)(whatsapp\.com|wa\.me)$/, "WhatsApp"], [/(^|\.)google\./, "Google"], [/(^|\.)(linkedin\.com|lnkd\.in)$/, "LinkedIn"], [/(^|\.)instagram\.com$/, "Instagram"], [/(^|\.)facebook\.com$/, "Facebook"], [/(^|\.)(twitter\.com|x\.com|t\.co)$/, "X"], [/(^|\.)youtube\.com$/, "YouTube"]];
+function cameFrom(referer: string | null, hint: string | undefined, own: string[]) {
+  if (hint === "qr") return "QR code";
+  if (hint === "wa") return "WhatsApp";
+  const host = referer && URL.canParse(referer) ? new URL(referer).hostname.toLowerCase() : "";
+  if (!host || own.includes(host)) return "Opened directly";
+  return SOURCES.find(([r]) => r.test(host))?.[1] ?? "Another website";
+}
+const count = (p: PublicCard, rows: [kind: string, name: string][]) => {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: p.organisation.timezone }).format(new Date());
+  return Promise.all(rows.map(([kind, name]) => db.$executeRaw`INSERT INTO "ProfileStat" ("profileId", day, kind, name, count) VALUES (${p.id}, ${day}::date, ${kind}, ${name}, 1) ON CONFLICT ("profileId", day, kind, name) DO UPDATE SET count = "ProfileStat".count + 1`));
+};
+export type Visit = { agent: string; referer: string | null; hint?: string; viewer: string | null };
+const counts = (p: PublicCard, v: Pick<Visit, "agent" | "viewer">) => v.viewer !== p.userId && !ROBOT.test(v.agent);
+/** Adds one view to today's totals. The owner's own visits and robots are left out, and nothing about the visitor is kept. */
+export async function countVisit(p: PublicCard, v: Visit) {
+  if (!counts(p, v)) return;
+  await db.digitalProfile.updateMany({ where: { id: p.id }, data: { views: { increment: 1 } } });
+  await count(p, [["view", ""], ["device", /iPad|Tablet/i.test(v.agent) ? "Tablet" : /Mobile|Android|iPhone/i.test(v.agent) ? "Phone" : "Computer"], ["from", cameFrom(v.referer, v.hint, [appHost(), p.domain?.verifiedHost ?? ""])]]);
+}
+export async function countClick(p: PublicCard, name: string, v: Pick<Visit, "agent" | "viewer">) {
+  if (counts(p, v) && clickable(p.card).has(name)) await count(p, [["click", name]]);
+}
+
+export async function cardStats(ctx: Ctx, days: number) {
+  const p = await myCard(ctx);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.org.timezone }).format(new Date());
+  const from = new Date(new Date(today).getTime() - (days - 1) * 86400_000);
+  const rows = await db.profileStat.findMany({ where: { profileId: p.id, day: { gte: from } } });
+  const dates = Array.from({ length: days }, (_, i) => new Date(from.getTime() + i * 86400_000));
+  const daily = (kind: string) => dates.map((d) => ({ day: d, value: rows.filter((r) => r.kind === kind && r.day.getTime() === d.getTime()).reduce((n, r) => n + r.count, 0) }));
+  const ranked = (kind: string) => {
+    const by = new Map<string, number>();
+    for (const r of rows) if (r.kind === kind) by.set(r.name, (by.get(r.name) ?? 0) + r.count);
+    return [...by].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+  };
+  return { published: p.published, total: p.views, views: daily("view"), clicks: daily("click"), pressed: ranked("click"), devices: ranked("device"), sources: ranked("from") };
 }
 
 // ───────── A person's own domain ─────────
