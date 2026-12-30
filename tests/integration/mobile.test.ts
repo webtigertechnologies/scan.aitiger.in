@@ -123,7 +123,7 @@ describe("the company number", () => {
   it("is checked at Meta, tested, and only then used", async () => {
     expect((await admin.call("POST", "platform/login-sender/check", { ...access, wabaId: "188800010001" })).body.error.message).toContain("Meta:");
     const found = await admin.ok("POST", "platform/login-sender/check", access);
-    expect(found).toMatchObject({ phones: [{ id: phoneOf(COMPANY) }], templates: [{ name: "login_code", language: "en" }] });
+    expect(found).toMatchObject({ phones: [{ id: phoneOf(COMPANY) }], templates: [{ name: "login_code", language: "en", needsContact: false, minutes: 5 }, { name: "login_code_help", language: "en_US", needsContact: true, minutes: 10 }] });
     expect((await admin.call("PUT", "platform/login-sender", { ...choice, templateName: "follow_up" })).status).toBe(400);
     expect((await admin.call("PUT", "platform/login-sender", { ...choice, phoneNumberId: "299900010001" })).status).toBe(400);
     await admin.ok("PUT", "platform/login-sender", choice);
@@ -171,6 +171,26 @@ describe("the company number", () => {
     expect([Boolean(data.live), data.draft.testedAt]).toEqual([true, null]);
     expect((await begin(new Person(), number())).testCode).toBeUndefined();
     await admin.ok("DELETE", "platform/login-sender/draft");
+  });
+
+  it("fills in the support contact of a template that names one, without asking for the token again", async () => {
+    const help = { wabaId: COMPANY, phoneNumberId: phoneOf(COMPANY), templateName: "login_code_help", templateLanguage: "en_US" };
+    expect((await admin.call("POST", "platform/login-sender/check", { wabaId: "177700019999" })).body.error.message).toBe("Enter the access token.");
+    expect((await admin.call("PUT", "platform/login-sender", help)).body.error.message).toContain("customer care number");
+    await admin.ok("PUT", "platform/login-sender", { ...help, supportContact: "+91 98765 43210" });
+    const mine = number();
+    const { id } = await admin.ok("POST", "platform/login-sender/test", { phone: mine });
+    const code = await codeSentTo(mine);
+    const t = (await sent(phoneOf(COMPANY))).filter((m) => m.to === `91${mine}`).at(-1)!.template;
+    expect(t.components[0]!.parameters).toEqual([{ type: "text", text: code }, { type: "text", text: "+91 98765 43210" }]);
+    const { rows } = await pg.query(`SELECT extract(epoch FROM "expiresAt" - now()) AS left FROM "LoginCode" WHERE id = $1`, [id]);
+    expect(Number(rows[0].left)).toBeGreaterThan(9 * 60);
+    await admin.ok("POST", "platform/login-sender/test/verify", { id, code });
+    await admin.ok("POST", "platform/login-sender/start");
+    const phone = number();
+    const p = new Person();
+    const r = await begin(p, phone);
+    expect(await p.ok("POST", "auth/code/verify", { id: r.id, code: await codeSentTo(phone) })).toHaveProperty("ticket");
   });
 
   it("can be removed on a local copy, which goes back to its test code", async () => {

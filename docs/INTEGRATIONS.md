@@ -133,7 +133,7 @@ Do this once with your own test account before inviting customers:
 This is the company's own number, separate from every customer's WhatsApp connection. **It is the only way to sign in.** Until it is connected and tested, a server shows "Sign-in is not open yet", and only a link made on the server lets someone in.
 
 1. In Meta, you need a WhatsApp Business Account with a phone number that is registered on the WhatsApp Business Platform.
-2. In **WhatsApp Manager > Message templates**, create a template of the category **Authentication** with the **Copy code** button, and wait until Meta approves it. Set the code to expire after 5 minutes.
+2. In **WhatsApp Manager > Message templates**, create a template of the category **Authentication** with the **Copy code** button, and wait until Meta approves it. The code is valid for as long as the template says, at most 10 minutes, and 5 minutes if it says nothing. If the template also names a support contact, the app asks for it when you choose the template.
 3. In **Business settings > System users**, make a system user with access to the app and the WhatsApp account. Generate a token that does not expire, with `whatsapp_business_messaging` and `whatsapp_business_management`.
 4. Sign in as a server administrator, with a link from the server the first time ([ADMIN_GUIDE.md](ADMIN_GUIDE.md)). Open **Super admin > Settings > Sign-in codes (OTP)**. Enter the account ID and the token, choose the number and the template, and save.
 5. Send yourself a test code and enter it. Then choose **Start sending codes from it**.

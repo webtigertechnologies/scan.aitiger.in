@@ -6,10 +6,13 @@ import { ActionForm, call, formJson, messageOf } from "./client";
 import { CodeStep, MobileField } from "./mobile";
 import { Field } from "./ui";
 
-type Found = { phones: { id: string; number: string; name: string | null; ready: boolean }[]; templates: { name: string; language: string }[] };
+type Found = { phones: { id: string; number: string; name: string | null; ready: boolean }[]; templates: { name: string; language: string; needsContact: boolean }[] };
 
 /** Two steps: the access, then a choice from what Meta says it can use. */
-export function SenderForm({ wabaId }: { wabaId?: string }) {
+export function SenderForm({ wabaId, savedFor, contact }: { wabaId?: string; savedFor: string[]; contact?: string | null }) {
+  const [id, setId] = useState(wabaId ?? "");
+  const known = savedFor.includes(id.trim());
+  const [picked, setPicked] = useState(0);
   const [access, setAccess] = useState<Record<string, unknown> | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [s, set] = useState<{ busy?: boolean; error?: string }>({});
@@ -20,7 +23,7 @@ export function SenderForm({ wabaId }: { wabaId?: string }) {
     set({ busy: true });
     try {
       const r = await call<Found>("POST", "platform/login-sender/check", f);
-      setAccess(f); setFound(r); set({});
+      setAccess(f); setFound(r); setPicked(0); set({});
     } catch (x) {
       set({ error: messageOf(x) });
     }
@@ -32,14 +35,15 @@ export function SenderForm({ wabaId }: { wabaId?: string }) {
       <ActionForm to="platform/login-sender" method="PUT" submit="Save" extra={access} transform={({ template, ...f }) => { const t = found.templates[Number(template)]!; return { ...f, templateName: t.name, templateLanguage: t.language }; }}>
         <p className="note good">Meta accepted the access. Choose the number and the message.</p>
         <Field label="Send codes from"><select name="phoneNumberId">{found.phones.map((p) => <option key={p.id} value={p.id}>{p.number}{p.name ? `, ${p.name}` : ""}{p.ready ? "" : " (not registered yet)"}</option>)}</select></Field>
-        <Field label="Message template"><select name="template">{found.templates.map((t, i) => <option key={`${t.name}:${t.language}`} value={i}>{t.name} ({t.language})</option>)}</select></Field>
+        <Field label="Message template"><select name="template" value={picked} onChange={(e) => setPicked(Number(e.target.value))}>{found.templates.map((t, i) => <option key={`${t.name}:${t.language}`} value={i}>{t.name} ({t.language})</option>)}</select></Field>
+        {found.templates[picked]?.needsContact && <Field label="Customer care number" hint="This template says: contact us at … Enter the phone number people should see there."><input name="supportContact" maxLength={60} defaultValue={contact ?? found.phones[0]!.number} required /></Field>}
       </ActionForm>
     );
   }
   return (
     <form className="stack" onSubmit={check}>
-      <Field label="WhatsApp Business Account ID" hint="In Meta Business settings, under Accounts, WhatsApp accounts."><input name="wabaId" inputMode="numeric" autoComplete="off" defaultValue={wabaId} required /></Field>
-      <Field label="Permanent access token" hint="From a system user in Meta Business settings, with the permissions whatsapp_business_messaging and whatsapp_business_management."><input name="token" type="password" autoComplete="off" required /></Field>
+      <Field label="WhatsApp Business Account ID" hint="In Meta Business settings, under Accounts, WhatsApp accounts."><input name="wabaId" inputMode="numeric" autoComplete="off" value={id} onChange={(e) => setId(e.target.value)} required /></Field>
+      <Field label="Permanent access token" hint={known ? "Already saved for this account. Leave it empty to use the saved one." : "From a system user in Meta Business settings, with the permissions whatsapp_business_messaging and whatsapp_business_management."}><input name="token" type="password" autoComplete="off" required={!known} /></Field>
       <Field label="App secret" hint="Only needed if your Meta app requires an app secret with every call."><input name="appSecret" type="password" autoComplete="off" /></Field>
       <p className="small soft">Both are stored encrypted and never shown again.</p>
       {s.error && <p className="note bad" role="alert">{s.error}</p>}

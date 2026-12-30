@@ -141,6 +141,10 @@ model LoginSender {
   appSecretEnc     String?
   templateName     String
   templateLanguage String
+  /// Goes in the second place of the template's text, when it has one.
+  supportContact   String?
+  /// How long a code is valid, as the template tells people.
+  codeMinutes      Int       @default(5)
   /// A code sent with exactly these settings arrived and was typed in.
   testedAt         DateTime?
   /// Meta's answer to the last code that could not be sent.

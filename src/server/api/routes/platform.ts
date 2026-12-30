@@ -47,10 +47,10 @@ platform.get("platform/log", { query: paging }, async ({ query }) => {
 });
 
 // The company's WhatsApp number for sign-in codes. What is stored is never sent back.
-const access = z.object({ wabaId: z.string().trim().regex(/^\d{5,25}$/, "The account ID is a long number."), token: z.string().trim().min(20, "Paste the whole access token.").max(1000), appSecret: z.string().trim().max(100).optional() });
+const access = z.object({ wabaId: z.string().trim().regex(/^\d{5,25}$/, "The account ID is a long number."), token: z.preprocess((v) => v || undefined, z.string().trim().min(20, "Paste the whole access token.").max(1000).optional()), appSecret: z.string().trim().max(100).optional() });
 platform.get("platform/login-sender", {}, async () => ({ data: await getSenders() }));
 platform.post("platform/login-sender/check", { body: access }, ({ body }) => checkSender(body));
-platform.put("platform/login-sender", { body: access.extend({ phoneNumberId: z.string().regex(/^\d{5,25}$/), templateName: z.string().max(600), templateLanguage: z.string().max(20) }) }, ({ ctx, body }) => saveSender(ctx, body));
+platform.put("platform/login-sender", { body: access.extend({ phoneNumberId: z.string().regex(/^\d{5,25}$/), templateName: z.string().max(600), templateLanguage: z.string().max(20), supportContact: z.string().trim().max(60).regex(/^[^\n\t{}]*$/, "Use one line.").optional() }) }, ({ ctx, body }) => saveSender(ctx, body));
 platform.post("platform/login-sender/test", { body: z.object({ phone: mobile }) }, ({ ctx, body }) => testSender(ctx, body.phone));
 platform.post("platform/login-sender/test/verify", { body: typedCode }, ({ ctx, body }) => confirmTest(ctx, body.id, body.code));
 platform.post("platform/login-sender/start", {}, ({ ctx }) => startSender(ctx));
