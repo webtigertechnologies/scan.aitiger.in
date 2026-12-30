@@ -22,9 +22,10 @@ describe("mobile numbers", () => {
 });
 
 describe("the fixed test code", () => {
-  it("works only when the app's own address is this computer", () => {
-    for (const u of ["https://localhost", "http://localhost:3000", "http://127.0.0.1:3000"]) expect(testLoginCode({ APP_URL: u, LOGIN_TEST_CODE: "123456" }), u).toBe("123456");
-    for (const u of ["https://app.aitiger.in", "https://localhost.aitiger.in", "https://localhost.example", "http://10.0.0.5", "https://app.internal"]) expect(testLoginCode({ APP_URL: u, LOGIN_TEST_CODE: "123456" }), u).toBeNull();
-    expect(testLoginCode({ APP_URL: "https://localhost", LOGIN_TEST_CODE: undefined })).toBeNull();
+  it("works on a public site only when that is asked for", () => expect(testLoginCode({ APP_URL: "https://app.aitiger.in", LOGIN_TEST_CODE: "123456", LOGIN_TEST_PUBLIC: true })).toBe("123456"));
+  it("otherwise works only when the app's own address is this computer", () => {
+    for (const u of ["https://localhost", "http://localhost:3000", "http://127.0.0.1:3000"]) expect(testLoginCode({ APP_URL: u, LOGIN_TEST_CODE: "123456", LOGIN_TEST_PUBLIC: false }), u).toBe("123456");
+    for (const u of ["https://app.aitiger.in", "https://localhost.aitiger.in", "https://localhost.example", "http://10.0.0.5", "https://app.internal"]) expect(testLoginCode({ APP_URL: u, LOGIN_TEST_CODE: "123456", LOGIN_TEST_PUBLIC: false }), u).toBeNull();
+    expect(testLoginCode({ APP_URL: "https://localhost", LOGIN_TEST_CODE: undefined, LOGIN_TEST_PUBLIC: true })).toBeNull();
   });
 });

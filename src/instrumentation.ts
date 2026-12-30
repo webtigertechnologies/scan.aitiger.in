@@ -4,7 +4,7 @@ export async function register() {
   const { env, testLoginCode } = await import("./server/env");
   try {
     const e = env();
-    if (e.LOGIN_TEST_CODE && !testLoginCode()) console.warn("LOGIN_TEST_CODE is ignored: it works only on localhost.");
+    if (e.LOGIN_TEST_CODE && !testLoginCode()) console.warn("LOGIN_TEST_CODE is ignored: it works only on localhost, or with LOGIN_TEST_PUBLIC=true.");
   } catch (e) {
     console.error((e as Error).message);
     process.exit(1);

@@ -3,9 +3,9 @@ import type { Role } from "@/generated/prisma/enums";
 import { audit, type Actor } from "../audit";
 import type { Ctx } from "../auth/session";
 import { hasRole } from "@/server/auth/roles";
-import { hashToken, randomToken } from "../crypto";
+import { checkPassword, hashPassword, hashToken, randomToken } from "../crypto";
 import { db, type Tx } from "../db";
-import { env } from "../env";
+import { env, onLocalhost } from "../env";
 import { AppError, badRequest, conflict, forbidden, notFound } from "../errors";
 import { checkMemberLimit } from "./usage";
 
@@ -47,9 +47,33 @@ async function firstWorkspace(userId: string) {
 export async function signInByPhone(phone: string) {
   const user = await db.user.findUnique({ where: { phone } });
   if (!user || user.deletedAt) return null;
+  // Administrators have a page and a password of their own. A code, above all the fixed test code, must not open the panel.
+  if (user.isPlatformAdmin && (user.passwordHash?.startsWith("scrypt.") || !onLocalhost())) throw forbidden("This number cannot sign in here.");
   const m = await firstWorkspace(user.id);
   if (m) await audit({ orgId: m.organisationId, userId: user.id }, "auth.sign_in", undefined, { with: "mobile" });
   return { userId: user.id, orgId: m?.organisationId ?? null };
+}
+
+/** The super admin's own way in. The password is set by a command on the server (scripts/admin-password.ts). */
+export async function signInAdmin(email: string, password: string, ip: string) {
+  const user = await db.user.findUnique({ where: { email } });
+  const admin = user?.isPlatformAdmin && !user.deletedAt ? user : null;
+  if (!(await checkPassword(password, admin?.passwordHash)) || !admin) throw new AppError(401, "wrong_login", "The email or the password is not right.");
+  await db.platformLog.create({ data: { actorId: admin.id, ip, action: "admin.signed_in", targetId: admin.id, label: email } });
+  return { userId: admin.id, orgId: (await firstWorkspace(admin.id))?.organisationId ?? null };
+}
+
+/** Every other sign-in of this administrator ends, in case someone else knew the old password. */
+export async function changeAdminPassword(userId: string, sessionId: string, current: string, next: string, ip?: string) {
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId } });
+  if (!user.email) throw badRequest("This account has no email address, so it cannot have a password.");
+  if (user.passwordHash?.startsWith("scrypt.") && !(await checkPassword(current, user.passwordHash))) throw badRequest("The current password is not right.");
+  const passwordHash = await hashPassword(next);
+  await db.$transaction([
+    db.user.update({ where: { id: userId }, data: { passwordHash } }),
+    db.session.deleteMany({ where: { userId, id: { not: sessionId } } }),
+    db.platformLog.create({ data: { actorId: userId, ip, action: "admin.password_set", targetId: userId, label: user.email } }),
+  ]);
 }
 
 /** A new account. The number must already be proven. */

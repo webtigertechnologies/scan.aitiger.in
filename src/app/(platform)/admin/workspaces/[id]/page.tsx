@@ -9,7 +9,7 @@ import { AppError } from "@/server/errors";
 import { loginName } from "@/lib/mobile";
 import { adminCtx } from "@/server/page";
 import { emailConfigured } from "@/server/apps";
-import { env } from "@/server/env";
+import { adminPath, env } from "@/server/env";
 import { getWorkspace, listPlans } from "@/server/services/platform";
 import { billingMails } from "@/server/services/platform-apps";
 
@@ -24,7 +24,7 @@ export default async function Page({ params }: PageProps<"/admin/workspaces/[id]
   const to = `platform/workspaces/${w.id}`;
   return (
     <>
-      <p className="small"><Link href="/admin/workspaces">Workspaces</Link></p>
+      <p className="small"><Link href={adminPath("/workspaces")}>Workspaces</Link></p>
       <Head title={<>{w.name} <Badge s={w.status} label={w.status === "DELETING" ? "Being deleted" : undefined} /></>} sub={`${words(w.kind)} workspace, joined ${c.day(w.createdAt)}, ${w.timezone}`}>
         {w.suspendedAt ? <ActionButton className="btn primary" to={`${to}/reactivate`} confirm="Everyone gets back in, and reminders and syncs that waited will run. Continue?">Reactivate</ActionButton> : (
           <Modal className="btn danger" label="Suspend" title={`Suspend ${w.name}?`}>
@@ -39,7 +39,7 @@ export default async function Page({ params }: PageProps<"/admin/workspaces/[id]
       <div className="half">
         <Card title="Plan and use">
           <dl className="facts" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>{w.usage.items.map((u) => <div key={u.label} style={{ display: "contents" }}><dt>{u.label}</dt><dd className="num" style={u.max != null && u.used >= u.max ? { color: "var(--bad)", fontWeight: 600 } : undefined}>{c.num(u.used)}{u.max != null ? ` of ${c.num(u.max)}` : ", no limit"}</dd></div>)}</dl>
-          {plans.length ? <ActionForm key={w.subscription?.planId ?? ""} to={`${to}/plan`} method="PUT" submit="Change plan" done="Plan changed."><Field label="Plan" hint="New limits apply at once. Nobody is removed if the workspace is already over them."><select name="planId" defaultValue={w.subscription?.planId ?? ""}><option value="">{fallback ? `Default (${fallback.name})` : "No plan, no limits"}</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field></ActionForm> : <p className="small soft">No plans exist, so nothing is limited. <Link href="/admin/plans">Create a plan</Link></p>}
+          {plans.length ? <ActionForm key={w.subscription?.planId ?? ""} to={`${to}/plan`} method="PUT" submit="Change plan" done="Plan changed."><Field label="Plan" hint="New limits apply at once. Nobody is removed if the workspace is already over them."><select name="planId" defaultValue={w.subscription?.planId ?? ""}><option value="">{fallback ? `Default (${fallback.name})` : "No plan, no limits"}</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field></ActionForm> : <p className="small soft">No plans exist, so nothing is limited. <Link href={adminPath("/plans")}>Create a plan</Link></p>}
         </Card>
         <Card title="Connections">
           {w.waConnections.length + w.integrations.length ? <ul className="plain stack">{w.waConnections.map((x) => <li key={x.id} className="stack-s"><span className="row between">WhatsApp <Badge s={x.status} /></span><span className="small soft">{x.statusReason ? `${x.statusReason} ` : ""}{x.lastWebhookAt ? `Last event from Meta ${c.when(x.lastWebhookAt)}` : "No events from Meta yet"}</span></li>)}{w.integrations.map((x) => <li key={x.id} className="stack-s"><span className="row between">{words(x.provider)} <Badge s={x.status} /></span><span className="small soft">{x.lastSyncAt ? `Last sync ${c.when(x.lastSyncAt)}` : "Not synced yet"}</span></li>)}</ul> : <p className="soft">Nothing is connected.</p>}
@@ -47,11 +47,11 @@ export default async function Page({ params }: PageProps<"/admin/workspaces/[id]
       </div>
       <div className="card flush scroll"><div className="card-head"><h2>People</h2></div><table className="cards">
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th></tr></thead>
-        <tbody>{w.memberships.map((m) => <tr key={m.id}><td className="strong">{m.user.name}</td><td>{m.user.deletedAt ? "" : <Link href={`/admin/people?q=${encodeURIComponent(m.user.email ?? m.user.phone ?? "")}`}>{loginName(m.user)}</Link>}</td><td>{words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td></tr>)}</tbody>
+        <tbody>{w.memberships.map((m) => <tr key={m.id}><td className="strong">{m.user.name}</td><td>{m.user.deletedAt ? "" : <Link href={adminPath(`/people?q=${encodeURIComponent(m.user.email ?? m.user.phone ?? "")}`)}>{loginName(m.user)}</Link>}</td><td>{words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td></tr>)}</tbody>
       </table></div>
       <Card title="Invoices, payments and notices" action={canMail && <Modal className="btn sm primary" label="Send an email" title={`Email ${w.name}`}><BillingMailForm org={w.id} to={w.billingEmail ?? owner?.email ?? ""} vars={{ app: env().APP_NAME, workspace: w.name, name: owner?.name ?? w.name, sender: env().APP_NAME }} /></Modal>}>
         <p className="small soft">Sent from the company email. {w.billingEmail ? `They gave ${w.billingEmail} for this.` : "They have not given an address for this yet. Their admins can add one in Settings, Workspace."}</p>
-        {!canMail && <p className="note warn">The company email is not set up yet. <Link href="/admin/settings/email">Set it up</Link></p>}
+        {!canMail && <p className="note warn">The company email is not set up yet. <Link href={adminPath("/settings/email")}>Set it up</Link></p>}
         {mails.length > 0 && <ul className="plain stack">{mails.map((m) => <li key={m.id} className="row between"><span className="grow"><strong>{m.kind}</strong>: {m.subject}{m.attachmentIds.length > 0 && ", with a file"}<div className="small soft">To {m.toAddress}, {c.when(m.createdAt)}{m.error && `. ${m.error}`}</div></span><Badge s={m.status} /></li>)}</ul>}
       </Card>
       <Card flush title="Admin actions on this workspace"><AdminLog rows={w.log} when={c.when} /></Card>

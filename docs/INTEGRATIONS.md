@@ -125,7 +125,7 @@ Meta charges for each code. Only Indian mobile numbers can sign in.
 
 People with an account from the time of email sign-in who are still signed in see a reminder to add their number. The others need a link from the server.
 
-To try it without WhatsApp on your own computer, set `LOGIN_TEST_CODE=123456` in `.env`. The app shows the code on the page. A server ignores this setting.
+To try it without WhatsApp on your own computer, set `LOGIN_TEST_CODE=123456` in `.env`. The app shows the code on the page. A server ignores this setting unless `LOGIN_TEST_PUBLIC=true`, which is for a test period only: anyone who knows the code can then open any customer's account.
 
 ## Google
 

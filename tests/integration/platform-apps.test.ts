@@ -28,7 +28,7 @@ describe("the company's own apps and email", () => {
 
   it("do not exist for anyone but a server administrator", async () => {
     for (const p of PAGES) {
-      expect((await customer.page(p)).status, p).toBe(404);
+      expect((await customer.page(p)).res.headers.get("location"), p).toContain("/admin/login");
       expect((await admin.page(p)).status, p).toBe(200);
     }
     const org = (await customer.ok("GET", "me")).organisation.id;

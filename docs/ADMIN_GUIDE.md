@@ -89,15 +89,15 @@ Someone with an old account must use this link before they type their number on 
 
 ## Super admin
 
-For the owner of the service, to manage every customer's workspace. Sign in to the app first, then make your account a server administrator on the server:
+For the owner of the service, to manage every customer's workspace. The account must exist and have an email address. Make it a server administrator on the server, then set its password:
 
 ```bash
 docker compose exec web node dist/admin-grant.js person@example.com
-docker compose exec web node dist/admin-grant.js 9876543210
+read -rs P; printf %s "$P" | docker compose exec -T web node dist/admin-password.js person@example.com; unset P
 docker compose exec web node dist/admin-grant.js person@example.com --revoke
 ```
 
-Reload the app and choose **Super admin** in the menu, or open `/admin`. Nobody can get this right from inside the app. Give it to very few people, and only to people who keep their mobile number safe: whoever holds it can sign in. Two-step sign-in is not built yet. The same right covers the event directory and referral rewards.
+Then sign in at `/admin` with the email and password. An administrator cannot sign in with a mobile code. To use another address than `/admin`, set `ADMIN_PATH` in `.env`, for example `ADMIN_PATH=our-own-name`; `/admin` is then not found. Change the password in the panel under **Settings**. Nobody can get this right from inside the app. Give it to very few people. Two-step sign-in is not built yet. The same right covers the event directory and referral rewards.
 
 | Page | Use |
 | --- | --- |

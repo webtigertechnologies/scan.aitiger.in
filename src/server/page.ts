@@ -4,6 +4,7 @@ import type { Role } from "@/generated/prisma/enums";
 import { formatWhen } from "@/lib/when";
 import { hasRole } from "./auth/roles";
 import { currentAdmin, currentCtx, currentSession } from "./auth/session";
+import { adminPath } from "./env";
 import type { Search } from "@/components/ui";
 
 /** Every signed-in page starts here. */
@@ -33,11 +34,10 @@ export async function moduleCtx(key: ModuleKey) {
   return c;
 }
 
-/** Every super admin page starts here. To anyone else the panel does not exist. */
+/** Every super admin page starts here. Anyone else gets the administrators' sign-in. */
 export async function adminCtx() {
-  if (!(await currentSession())) redirect("/signin");
   const u = await currentAdmin();
-  if (!u) notFound();
+  if (!u) redirect(adminPath("/login"));
   return {
     userId: u.id,
     name: u.name,

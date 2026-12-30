@@ -6,7 +6,7 @@ import { CODE_LENGTH, numberProblem, prettyMobile, RESEND_AFTER, tenDigits, toE1
 import { ApiError, call, formJson, messageOf } from "./client";
 import { Field } from "./ui";
 
-type Sent = { id: string; testCode?: string };
+type Sent = { id: string; test?: boolean; testCode?: string };
 
 /** Takes digits only, ten at most, and says what is wrong. `check` shows a problem even before the person leaves the field. */
 export function MobileField({ value, onChange, label = "Mobile number", focus, check }: { value: string; onChange: (v: string) => void; label?: string; focus?: boolean; check?: boolean }) {
@@ -38,7 +38,7 @@ export function CodeStep({ phone, first, send, check, onBack, submit = "Verify a
   const [sent, setSent] = useState(first);
   const [code, setCode] = useState("");
   const [s, set] = useState<{ busy?: boolean; error?: string; ok?: string }>({});
-  const [wait, setWait] = useState(first.testCode ? 0 : RESEND_AFTER);
+  const [wait, setWait] = useState(first.test ? 0 : RESEND_AFTER);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (wait <= 0) return;
@@ -70,8 +70,8 @@ export function CodeStep({ phone, first, send, check, onBack, submit = "Verify a
   }
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void go(code); }}>
-      <p>{sent.testCode ? "Enter the test code for" : "We sent a code on WhatsApp to"} <strong className="num">{prettyMobile(toE164(phone))}</strong>. <button type="button" className="linkish" onClick={onBack}>Change number</button></p>
-      {sent.testCode && <p className="note warn">Test copy: nothing is sent on WhatsApp. Your code is <strong className="num">{sent.testCode}</strong>.</p>}
+      <p>{sent.test ? "Enter the test code for" : "We sent a code on WhatsApp to"} <strong className="num">{prettyMobile(toE164(phone))}</strong>. <button type="button" className="linkish" onClick={onBack}>Change number</button></p>
+      {sent.test && <p className="note warn">{sent.testCode ? <>Test copy: nothing is sent on WhatsApp. Your code is <strong className="num">{sent.testCode}</strong>.</> : "Test period: nothing is sent on WhatsApp. Use the test code you were given."}</p>}
       <Field label="6-digit code">
         <span className="code">
           <input ref={input} inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} aria-invalid={s.error ? true : undefined} onChange={(e) => {

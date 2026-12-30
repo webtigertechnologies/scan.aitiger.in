@@ -8,6 +8,14 @@ function otherHost(req: NextRequest) {
   return h === new URL(process.env.APP_URL).hostname ? null : h;
 }
 
+/** The panel's files are under /admin. With a private ADMIN_PATH only that address opens them, and /admin is not found. */
+function adminPage(path: string) {
+  const name = process.env.ADMIN_PATH || "admin";
+  if (name === "admin") return null;
+  const under = (p: string) => path === p || path.startsWith(`${p}/`);
+  return under(`/${name}`) ? `/admin${path.slice(name.length + 1)}` : under("/admin") ? "/_none" : null;
+}
+
 /** Sets a fresh script nonce for every page. Meta's sign-up script is the only outside script, on one page. */
 export function proxy(req: NextRequest) {
   const own = otherHost(req);
@@ -35,9 +43,10 @@ export function proxy(req: NextRequest) {
   const headers = new Headers(req.headers);
   headers.set("x-nonce", nonce);
   headers.set("content-security-policy", csp);
-  const card = req.nextUrl.clone();
-  if (own) card.pathname = `/d/${own}`;
-  const res = own ? NextResponse.rewrite(card, { request: { headers } }) : NextResponse.next({ request: { headers } });
+  const to = req.nextUrl.clone();
+  const page = own ? `/d/${own}` : adminPage(to.pathname);
+  if (page) to.pathname = page;
+  const res = page ? NextResponse.rewrite(to, { request: { headers } }) : NextResponse.next({ request: { headers } });
   res.headers.set("content-security-policy", csp);
   if (https) res.headers.set("strict-transport-security", own ? "max-age=31536000" : "max-age=31536000; includeSubDomains"); // a customer's other subdomains are not ours to decide about
   return res;

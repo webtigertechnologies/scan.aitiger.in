@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Head } from "./ui";
+import { adminPath } from "@/server/env";
 
 /** Small line drawings, 20 by 20. */
 const ICONS = {
@@ -43,7 +44,7 @@ export function Row({ icon, title, sub, status, href, children }: { icon: IconNa
 }
 
 /** Shown where a customer would connect, until an administrator has entered the company's app. */
-export const NotOpen = ({ what, tab, admin }: { what: string; tab: string; admin: boolean }) => <p className="note warn">{what} is not open yet.{admin ? <> You run this app, so you can <Link href={`/admin/settings/${tab}`}>set it up in Super admin</Link>.</> : " The people who run this app still have to switch it on."}</p>;
+export const NotOpen = ({ what, tab, admin }: { what: string; tab: string; admin: boolean }) => <p className="note warn">{what} is not open yet.{admin ? <> You run this app, so you can <Link href={adminPath(`/settings/${tab}`)}>set it up in Super admin</Link>.</> : " The people who run this app still have to switch it on."}</p>;
 
 /** Frame of every page below Settings. */
 export const SubPage = ({ title, sub, action, children, wide }: { title: string; sub?: ReactNode; action?: ReactNode; children: ReactNode; wide?: boolean }) => (
