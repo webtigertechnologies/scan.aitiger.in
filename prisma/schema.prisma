@@ -49,6 +49,22 @@ model User {
   loginLinks    LoginLink[]
   notifications Notification[]
   phoneLinks    MemberPhoneLink[]
+  cardInbox     CardInbox?
+}
+
+/// Where the cards that a person sends to the company's card number are saved. Without a row, the sign-in number and the first workspace count.
+model CardInbox {
+  userId         String    @id
+  /// The workspace this person chose.
+  organisationId String?
+  /// Another WhatsApp that proved with a code that it belongs to this person.
+  waId           String?   @unique
+  bsuid          String?   @unique
+  codeHash       String?   @unique
+  codeExpiresAt  DateTime?
+  verifiedAt     DateTime?
+  updatedAt      DateTime  @updatedAt
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Session {
@@ -710,7 +726,10 @@ model AssistantState {
 model WhatsAppConversation {
   id             String             @id @default(cuid(2))
   organisationId String
-  assetId        String
+  /// The workspace's own number. Null on the company's card number, which all workspaces share.
+  assetId        String?
+  /// Workspace and sender, set only on the company's card number.
+  sharedKey      String?            @unique
   contactId      String?
   /// Phone in digits, when Meta shares it. Username adopters may have none.
   waId           String?
@@ -729,7 +748,7 @@ model WhatsAppConversation {
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   organisation   Organisation       @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  asset          WhatsAppAsset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  asset          WhatsAppAsset?     @relation(fields: [assetId], references: [id], onDelete: Cascade)
   contact        Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
   inbound        InboundMessage[]
   outbound       OutboundMessage[]

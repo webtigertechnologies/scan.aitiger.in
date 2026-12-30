@@ -71,7 +71,7 @@ export async function processScan(id: string, lastAttempt: boolean) {
     const back = files.find((f) => f.id === scan.backId);
     if (!front) throw new PermanentError("The card image is no longer stored.");
     const [org, prefs] = await Promise.all([db.organisation.findUniqueOrThrow({ where: { id: scan.organisationId }, select: { aiAllowed: true } }), prefsOf(scan.organisationId, scan.createdById)]);
-    const r = await extractCard({ front: await readFileData(front), back: back ? await readFileData(back) : null }, org.aiAllowed);
+    const r = await extractCard({ front: await readFileData(front), back: back ? await readFileData(back) : null }, org.aiAllowed, lastAttempt);
     if (prefs.translate && org.aiAllowed && aiConfigured()) {
       r.extraction = await translateCard(r.extraction).catch((err) => {
         log.warn({ err, id }, "a card could not be translated");

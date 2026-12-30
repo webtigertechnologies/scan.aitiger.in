@@ -18,6 +18,8 @@ export type ReadyMessage = { id: string; name: string; body: string };
 export type Prefs = {
   bothSides: boolean;
   duplicates: boolean;
+  /** Cards sent to the shared WhatsApp number become contacts by themselves when they read clearly. */
+  autoSave: boolean;
   event: { name: string; until: string | null } | null;
   nameFormat: NameFormat;
   nameCase: NameCase;
@@ -29,6 +31,7 @@ export type Prefs = {
 export const DEFAULT_PREFS: Prefs = {
   bothSides: false,
   duplicates: true,
+  autoSave: true,
   event: null,
   nameFormat: "name",
   nameCase: "printed",

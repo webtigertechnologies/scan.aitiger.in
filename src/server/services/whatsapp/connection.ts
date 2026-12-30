@@ -3,7 +3,7 @@ import { graph, MetaError } from "../../adapters/meta/graph";
 import { audit, type Actor } from "../../audit";
 import { decrypt, encrypt, hashToken, randomToken, sixDigits } from "../../crypto";
 import { db } from "../../db";
-import { metaApp } from "../../apps";
+import { cardNumber, metaApp } from "../../apps";
 import { env } from "../../env";
 import { AppError, badRequest, conflict, notConfigured, notFound } from "../../errors";
 import { log } from "../../logger";
@@ -57,6 +57,7 @@ export async function finishOnboarding(a: Actor, i: { state: string; code: strin
     const phones = await graph.phones(i.wabaId, token);
     if (i.phoneNumberId && !phones.some((p) => p.id === i.phoneNumberId)) throw badRequest("That phone number does not belong to this WhatsApp Business Account.");
 
+    if ((await cardNumber())?.wabaId === i.wabaId) throw conflict("This WhatsApp Business Account holds the number that all customers send their cards to, so it cannot belong to one workspace.");
     const elsewhere = await db.whatsAppConnection.findFirst({ where: { wabaId: i.wabaId, organisationId: { not: a.orgId }, status: { not: "DISCONNECTED" } } });
     if (elsewhere) throw conflict("This WhatsApp Business Account is already connected to another workspace. Disconnect it there first.");
 

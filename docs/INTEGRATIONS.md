@@ -8,6 +8,7 @@ A server administrator enters these in **Super admin > Settings**. They work at 
 
 | Tab | What to enter | What it opens for customers |
 | --- | --- | --- |
+| Card scanning | The WhatsApp number for cards, and the Azure Vision endpoint and key | Sending card photos on WhatsApp, and better card reading |
 | WhatsApp Business app | Meta app ID, app secret, Embedded Signup configuration ID and version | **Login with Facebook** under Settings > WhatsApp Business |
 | Google | OAuth client ID and secret | **Continue with Google** for Gmail, Sheets, Calendar and Contacts |
 | Microsoft | Application (client) ID and secret | **Continue with Microsoft** for Outlook |
@@ -127,6 +128,25 @@ People with an account from the time of email sign-in who are still signed in se
 
 To try it without WhatsApp on your own computer, set `LOGIN_TEST_CODE=123456` in `.env`. The app shows the code on the page. A server ignores this setting unless `LOGIN_TEST_PUBLIC=true`, which is for a test period only: anyone who knows the code can then open any customer's account.
 
+## Card number (one WhatsApp number for all customers)
+
+Customers send card photos to one number of yours. The sender's mobile number decides whose account a card is saved in. Set it up in **Super admin > Settings > Card scanning** on the live site, because Meta cannot reach a local copy.
+
+1. Copy the callback URL and the verify token from that page into your Meta app, under **WhatsApp > Configuration**. Press **Verify and save**, then subscribe to `messages`. The page shows when Meta has confirmed the address.
+2. Enter the WhatsApp Business Account ID, a permanent system user token (`whatsapp_business_messaging`, `whatsapp_business_management`) and the app secret, and choose the number. The app switches the number on if needed and tells Meta to send this account's messages here. It can be the number that sends sign-in codes. It cannot be an account that a customer has connected as their own.
+3. In the Azure portal, create a **Computer Vision** resource. Copy its endpoint and one key from **Keys and Endpoint**. The app uses Image Analysis 4.0 where the region has it, and Read 3.2 elsewhere. Microsoft retires both on 25 September 2028, so another reader is needed before then.
+4. Use **Try it** with a photo of a real card. Nothing is saved.
+
+How a photo finds its account:
+
+- A phone that somebody linked under **Settings > Cards from WhatsApp** comes first, then the mobile number a person signs in with. Administrators sign in by email, so they link a phone.
+- The card goes to the workspace the person chose there, or else to the first one they may add contacts to.
+- From any other number nothing is stored. The sender is told how to sign up, at most twice an hour.
+- A card with a clear name and a clear number or email, for somebody not yet known, is saved at once. Every other card waits under **Card scans**. People can turn this off for themselves.
+- A reply such as `designation: Sales Head` corrects the last card.
+
+Replies on this number do not count towards a customer's message limit, but Meta may bill your account for them. If Azure refuses the key or stays unreachable, the card is read on this server and the page shows the problem.
+
 ## Google
 
 1. In [Google Cloud](https://console.cloud.google.com/), create a project and turn on the **Gmail**, **Google Sheets**, **People** and **Google Calendar** APIs.
@@ -162,6 +182,7 @@ A person can also turn on an email that follows every saved card. It goes once t
 
 ## Card reading, AI and voice
 
+- Azure Vision, once entered in the panel, reads every card, before the services below. See [Card number](#card-number-one-whatsapp-number-for-all-customers).
 - `OCR_PROVIDER=local` reads cards on your own server. `google_vision` sends the photo to Google Cloud Vision with `OCR_API_KEY`.
 - `AI_PROVIDER=anthropic` with `AI_API_KEY` sends the card photos to Anthropic and gets back a fixed set of fields. A value that is not found in the card's own text is marked as uncertain, so it has to be checked. It also writes meeting summaries, and translates cards to English for people who turn that on. The default model, `claude-opus-5-6`, requires 30-day data retention on the Anthropic side. An organisation with a zero-retention agreement should set `AI_MODEL=claude-opus-5-5`.
 - `TRANSCRIPTION_API_URL` is the base address of any service with an OpenAI-style `/audio/transcriptions` endpoint, including one you host yourself.

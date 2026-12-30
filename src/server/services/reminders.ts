@@ -6,6 +6,7 @@ import { env } from "../env";
 import { AppError } from "../errors";
 import { sendSystemEmail } from "./email";
 import { sendButtons, sendTemplate, windowOpen } from "./whatsapp/outbound";
+import { assistantThread } from "./whatsapp/shared";
 
 /** Claims due reminders in one statement, so two workers never deliver the same one. */
 export async function runDueReminders(limit = 100) {
@@ -50,15 +51,13 @@ async function deliverReminder(id: string) {
 
 type Org = Prisma.OrganisationGetPayload<object>;
 async function viaWhatsApp(orgId: string, u: { id: string; name: string }, reminderId: string, taskId: string, text: string, org: Org, v: { title: string; when: string }) {
-  const link = await db.memberPhoneLink.findFirst({ where: { organisationId: orgId, userId: u.id, verifiedAt: { not: null } } });
-  if (!link) return "WhatsApp is not linked";
-  const c = await db.whatsAppConversation.findFirst({ where: { organisationId: orgId, isAssistant: true, OR: [{ waId: link.waId ?? "-" }, { bsuid: link.bsuid ?? "-" }] }, orderBy: { lastInboundAt: "desc" } });
+  const c = await assistantThread(orgId, u.id);
   if (!c) return "WhatsApp is not linked";
   const actor = { orgId, userId: null };
   const key = `reminder:${reminderId}`;
   try {
     if (windowOpen(c.lastInboundAt)) await sendButtons(actor, c.id, text, [{ id: `done:${taskId}`, title: "Mark done" }], key);
-    else if (org.reminderTemplateId) {
+    else if (org.reminderTemplateId && c.assetId) {
       const fill = (t: string) => t.replace("{task}", v.title).replace("{when}", v.when);
       const mapping = Object.fromEntries(Object.entries((org.reminderTemplateMap ?? {}) as Mapping).map(([k, s]) => [k, "text" in s ? { text: fill(s.text) } : s]));
       await sendTemplate(actor, { conversationId: c.id, templateId: org.reminderTemplateId, mapping, idempotencyKey: key, senderName: u.name });

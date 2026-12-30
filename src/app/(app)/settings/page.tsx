@@ -5,6 +5,7 @@ import { Badge, Head } from "@/components/ui";
 import { CRM_FORMS } from "@/lib/crm";
 import { eventNow, FRAME_STYLES, NAME_CASES, NAME_FORMATS } from "@/lib/prefs";
 import { aiConfigured } from "@/server/adapters/ai";
+import { cardNumber } from "@/server/apps";
 import { db } from "@/server/db";
 import { loginName } from "@/lib/mobile";
 import { pageCtx, search } from "@/server/page";
@@ -18,7 +19,7 @@ export default async function Page({ searchParams }: PageProps<"/settings">) {
   const o = { organisationId: c.orgId };
   const me = { ...o, userId: c.userId };
   const admin = c.can("ADMIN");
-  const [prefs, card, jar, mailbox, conns, wa, link, unread, answers, failed] = await Promise.all([
+  const [prefs, card, jar, mailbox, conns, wa, link, unread, answers, failed, cards] = await Promise.all([
     prefsOf(c.orgId, c.userId),
     myCard(c),
     cookies(),
@@ -29,6 +30,7 @@ export default async function Page({ searchParams }: PageProps<"/settings">) {
     db.profileInquiry.count({ where: { readAt: null, profile: me } }),
     db.supportMessage.count({ where: { ...me, staffId: { not: null }, readAt: null } }),
     db.syncJob.groupBy({ by: ["connectionId"], where: { ...o, status: "FAILED" }, _count: true }),
+    cardNumber(),
   ]);
   const state = (p: string) => { const x = conns.find((r) => r.provider === p); return x ? <Badge s={x.status} /> : <Off />; };
   const crm = conns.filter((x) => x.provider in CRM_FORMS);
@@ -44,6 +46,7 @@ export default async function Page({ searchParams }: PageProps<"/settings">) {
       <div className="half two">
         <div className="stack-l">
           <Group title="Integrations">
+            <Row icon="card" title="Cards from WhatsApp" sub="Send a card photo on WhatsApp and it is saved in your account" href="/settings/whatsapp-cards" status={cards ? <span className="small soft num">{cards.displayNumber}</span> : <span className="small soft">Not open yet</span>} />
             {c.can("MEMBER") && <Row icon="mail" title="Email" sub="Gmail, Outlook or your own domain. Can write to people after a scan" href="/settings/email" status={mailbox ? mailbox.status !== "CONNECTED" ? <Badge s={mailbox.status} /> : <Badge s="CONNECTED" label={mailbox.autoOn ? "Sends after a scan" : undefined} /> : <Off />} />}
             <Row icon="selfie" title="Selfie frame" sub="Your name and colours around selfies with new contacts" href="/settings/selfie" status={<span className="small soft">{FRAME_STYLES[prefs.frame.style]}</span>} />
             <Row icon="sheet" title="Google Sheets" sub="Keep a live list of contacts in a sheet, or download one" href="/settings/sheets" status={state("google_sheets")} />

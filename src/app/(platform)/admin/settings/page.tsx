@@ -14,6 +14,10 @@ export default async function Page() {
   const [a, codes] = await Promise.all([getApps(), codeMode()]);
   return (
     <SettingsTab at="" sub="Set these up once. Customers then only press a button and sign in.">
+      <Group title="Cards your customers send on WhatsApp">
+        <Row icon="card" title="WhatsApp number and webhook" sub="One number for all customers. Each card is saved in the sender's account" href={adminPath("/settings/cards")} status={<State on={Boolean(a.cards)} bad={Boolean(a.cards?.row?.lastError)} />} />
+        <Row icon="spark" title="Azure Vision" sub="Reads the name, mobile, email, designation and address from the photo" href={adminPath("/settings/cards")} status={<State on={Boolean(a.vision)} bad={Boolean(a.vision?.row?.lastError)} />} />
+      </Group>
       <Group title="Apps your customers connect through">
         <Row icon="chat" title="WhatsApp Business app" sub="Your Meta app, so customers connect their number with Facebook login" href={adminPath("/settings/whatsapp")} status={<State on={Boolean(a.meta)} />} />
         <Row icon="mail" title="Google" sub="Gmail, Google Sheets, Google Calendar and Google Contacts" href={adminPath("/settings/google")} status={<State on={Boolean(a.google)} />} />

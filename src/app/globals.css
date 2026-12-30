@@ -84,6 +84,7 @@ dl.facts { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 9px 
 .time > li { padding: 0 0 16px 20px; border-left: 2px solid var(--line); position: relative; margin-left: 6px; } .time > li::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px; border-radius: 3px; background: var(--brand); } .time > li:last-child { padding-bottom: 0; }
 
 /* Scan: the card keeps the cut corner of the logo */
+.thumb { width: 60px; height: 38px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); background: var(--chip); flex: none; }
 .shot { width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); display: block; clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%); }
 .drop { border: 2px dashed var(--line-strong); border-radius: var(--r); padding: 18px; display: grid; gap: 8px; }
 

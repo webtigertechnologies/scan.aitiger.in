@@ -1,6 +1,7 @@
 import { Switch } from "@/components/settings-forms";
 import { Card } from "@/components/ui";
 import { aiConfigured, transcriptionConfigured } from "@/server/adapters/ai";
+import { visionApp } from "@/server/apps";
 import { env } from "@/server/env";
 import { pageCtx } from "@/server/page";
 import { SubPage } from "@/components/settings";
@@ -8,9 +9,11 @@ import { SubPage } from "@/components/settings";
 export const metadata = { title: "AI data sharing" };
 export default async function Page() {
   const c = await pageCtx();
-  const vision = env().OCR_PROVIDER === "google_vision";
+  const azure = Boolean(await visionApp());
+  const google = env().OCR_PROVIDER === "google_vision";
   const uses: [string, string, string | null][] = [
-    ["Reading and translating cards", "The photo of the card", aiConfigured() ? "Anthropic" : vision ? "Google" : null],
+    ["Reading cards", "The photo of the card", azure ? "Microsoft Azure" : aiConfigured() ? "Anthropic" : google ? "Google" : null],
+    ["Translating cards", "The text of the card", aiConfigured() ? "Anthropic" : null],
     ["Meeting summaries", "The transcript of the meeting", aiConfigured() ? "Anthropic" : null],
     ["Voice notes and recordings", "The recording", transcriptionConfigured() ? "the server's transcription service" : null],
   ];

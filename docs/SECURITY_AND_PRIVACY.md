@@ -10,8 +10,9 @@ This describes what the software does. It is not a certification and not legal a
 | Card photos, attachments, received media, recordings, exports | Private file store | |
 | Waiting jobs, rate-limit counters | Redis (record IDs, not contact data) | |
 | WhatsApp messages and media | PostgreSQL and file store | Meta, for that customer's own account |
+| Card photos sent to the company's card number | PostgreSQL and file store, in the sender's workspace only. Nothing from unknown numbers | Meta, through the company's own number |
 | Mobile numbers and codes for signing in | PostgreSQL (codes only as a hash) | Meta, through the company's own number |
-| Card photos | | Google Cloud Vision or Anthropic, **only if turned on** |
+| Card photos | | Microsoft Azure, Google Cloud Vision or Anthropic, **only if turned on** |
 | Voice notes, recordings | | The transcription service, **only if turned on** |
 | Contacts and follow-ups | | Google, a CRM, a webhook or a mail server, **only if connected** |
 

@@ -26,6 +26,28 @@ describe("reading a card", () => {
     expect(e.fields.name).toBeUndefined();
   });
 });
+describe("putting each detail in its own field", () => {
+  const show = (...t: [string, number?, number?][]) => {
+    const e = parseCard(lines("front", ...t));
+    return { ...Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, f!.value])), phones: e.phones.map((p) => p.value), emails: e.emails.map((p) => p.value), nameSure: (e.fields.name?.confidence ?? 0) >= 0.75 };
+  };
+  it("reads an Indian card with an address over several lines", () => {
+    expect(show(["AITIGER", 60], ["Artificial Intelligence for Business", 18], ["Sohan Singh", 44], ["Founder & CEO", 24], ["Mob: +91 98765 43210"], ["Tel: 022 4012 3456"], ["E: sohan@aitiger.example"], ["W: www.aitiger.example"], ["Office No. 12, Shree Plaza,"], ["Andheri East,"], ["Mumbai - 400069,"], ["Maharashtra, India"])).toEqual({
+      name: "Sohan Singh", title: "Founder & CEO", company: "AITIGER", website: "www.aitiger.example", phones: ["+91 98765 43210", "022 4012 3456"], emails: ["sohan@aitiger.example"],
+      address: "Office No. 12, Shree Plaza, Andheri East, Mumbai - 400069, Maharashtra, India", city: "Mumbai", region: "Maharashtra", country: "India", nameSure: true,
+    });
+  });
+  it("is not misled by a title word in a company name, a tax number, a fax or a slogan", () => {
+    expect(show(["Raj Marketing Pvt. Ltd.", 40], ["Quality You Can Trust", 34], ["MUKESH KUMAR", 30], ["Sales Manager", 20], ["98200 11223 / 98200 11224"], ["Fax: 011-2345 6789"], ["GSTIN: 27AAPFU0939F1ZV 9820011229"], ["rajmarketing@gmail.com"], ["Plot 7, Phase II, Okhla Industrial Area, New Delhi 110020"])).toMatchObject({ name: "MUKESH KUMAR", title: "Sales Manager", company: "Raj Marketing Pvt. Ltd.", phones: ["98200 11223", "98200 11224"], city: "New Delhi", nameSure: true });
+  });
+  it("splits a name and a designation on one line, and two numbers side by side", () => {
+    expect(show(["Priya Sharma, Director"], ["Sunrise Traders"], ["9876543210 9876543211"], ["12 Station Road, Sangli 416416"])).toMatchObject({ name: "Priya Sharma", title: "Director", company: "Sunrise Traders", phones: ["9876543210", "9876543211"], city: "Sangli" });
+    expect(show(["Dr. Anil Mehta, MBBS, MD"], ["Consultant Physician"], ["Mehta Clinic"], ["+91-9812345678"])).toMatchObject({ name: "Dr. Anil Mehta", title: "Consultant Physician", company: "Mehta Clinic", nameSure: true });
+  });
+  it("leaves the name in doubt when several lines could be it", () => {
+    expect(show(["Ravi Kumar", 30], ["Suresh Patil", 30], ["9876543210"]).nameSure).toBe(false);
+  });
+});
 describe("tidying values", () => {
   it("reads numbers with and without a country code", () => {
     expect(normalizePhone("098765 43210", "IN")).toEqual({ value: "+919876543210", valid: true });

@@ -140,6 +140,12 @@ export async function saveSender(a: Admin, i: SenderAccess & { phoneNumberId: st
   });
 }
 
+/** The access already entered for the sign-in number, when the card number belongs to the same account. */
+export async function senderAccess(wabaId: string) {
+  const s = await db.loginSender.findFirst({ where: { wabaId }, orderBy: { id: "asc" } });
+  return s && { token: decrypt(s.tokenEnc, TOKEN), appSecret: s.appSecretEnc ? decrypt(s.appSecretEnc, SECRET) : undefined };
+}
+
 /** For screens. Never holds the stored access. */
 export async function getSenders() {
   const rows = await db.loginSender.findMany({ select: { id: true, wabaId: true, phoneNumberId: true, displayNumber: true, verifiedName: true, templateName: true, templateLanguage: true, testedAt: true, lastError: true, lastErrorAt: true } });

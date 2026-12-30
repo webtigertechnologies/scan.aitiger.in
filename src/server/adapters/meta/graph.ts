@@ -107,14 +107,14 @@ export const graph = {
   },
   waba: (id: string, token: string) => call<{ id: string; name?: string; account_review_status?: string; owner_business_info?: { id?: string } }>("GET", id, { token, query: { fields: "id,name,account_review_status,owner_business_info" } }),
   phones: (waba: string, token: string, proof?: Proof) => all<Phone>(`${waba}/phone_numbers`, token, { fields: "id,display_phone_number,verified_name,quality_rating,code_verification_status,status,whatsapp_business_manager_messaging_limit", limit: "100" }, proof),
-  subscribe: (waba: string, token: string) => call<{ success: boolean }>("POST", `${waba}/subscribed_apps`, { token }),
+  subscribe: (waba: string, token: string, proof?: Proof) => call<{ success: boolean }>("POST", `${waba}/subscribed_apps`, { token, proof }),
   async isSubscribed(waba: string, token: string) {
     const r = await call<{ data: { whatsapp_business_api_data?: { id?: string } }[] }>("GET", `${waba}/subscribed_apps`, { token });
     const { id } = await app();
     return r.data.some((d) => d.whatsapp_business_api_data?.id === id);
   },
   unsubscribe: (waba: string, token: string) => call<{ success: boolean }>("DELETE", `${waba}/subscribed_apps`, { token }),
-  register: (phone: string, token: string, pin: string) => call<{ success: boolean }>("POST", `${phone}/register`, { token, json: { messaging_product: "whatsapp", pin } }),
+  register: (phone: string, token: string, pin: string, proof?: Proof) => call<{ success: boolean }>("POST", `${phone}/register`, { token, proof, json: { messaging_product: "whatsapp", pin } }),
   async revoke(token: string) {
     const a = await app();
     return call<unknown>("GET", "oauth/revoke", { query: { client_id: a.id, client_secret: a.secret, revoke_token: token, access_token: a.token } });
@@ -129,16 +129,16 @@ export const graph = {
   send: (phone: string, token: string, payload: Record<string, unknown>, proof?: Proof) =>
     call<{ messages: { id: string; message_status?: string }[]; contacts?: { wa_id?: string; user_id?: string }[] }>("POST", `${phone}/messages`, { token, proof, json: { messaging_product: "whatsapp", ...payload } }),
   markRead: (phone: string, token: string, messageId: string) => call("POST", `${phone}/messages`, { token, json: { messaging_product: "whatsapp", status: "read", message_id: messageId } }),
-  async uploadMedia(phone: string, token: string, file: { data: Buffer; mime: string; name: string }) {
+  async uploadMedia(phone: string, token: string, file: { data: Buffer; mime: string; name: string }, proof?: Proof) {
     const form = new FormData();
     form.set("messaging_product", "whatsapp");
     form.set("type", file.mime);
     form.set("file", new File([new Uint8Array(file.data)], file.name, { type: file.mime }));
-    return call<{ id: string }>("POST", `${phone}/media`, { token, form });
+    return call<{ id: string }>("POST", `${phone}/media`, { token, proof, form });
   },
   /** Looks the media up through the receiving number, so another tenant's media is refused by Meta as well. */
-  async downloadMedia(mediaId: string, phone: string, token: string, maxBytes: number) {
-    const meta = await call<{ url: string; mime_type?: string; file_size?: number }>("GET", mediaId, { token, query: { phone_number_id: phone } });
+  async downloadMedia(mediaId: string, phone: string, token: string, maxBytes: number, proof?: Proof) {
+    const meta = await call<{ url: string; mime_type?: string; file_size?: number }>("GET", mediaId, { token, proof, query: { phone_number_id: phone } });
     if ((meta.file_size ?? 0) > maxBytes) throw new MetaError("This attachment is larger than the limit.", null, null, null, false);
     const host = new URL(meta.url).hostname;
     const test = env().TEST_PROVIDER_BASE_URL;

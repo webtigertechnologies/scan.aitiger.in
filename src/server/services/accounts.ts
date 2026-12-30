@@ -234,6 +234,7 @@ export async function deleteAccount(ctx: Ctx) {
     for (const m of await tx.membership.findMany({ where: { userId: user.id } })) await audit({ orgId: m.organisationId, userId: user.id }, "account.deleted", { type: "user", id: user.id }, undefined, tx);
     await tx.session.deleteMany({ where: { userId: user.id } });
     await tx.memberPhoneLink.deleteMany({ where: { userId: user.id } });
+    await tx.cardInbox.deleteMany({ where: { userId: user.id } });
     await tx.mailbox.deleteMany({ where: { userId: user.id } });
     await tx.supportMessage.deleteMany({ where: { userId: user.id } });
     await tx.digitalProfile.deleteMany({ where: { userId: user.id } });

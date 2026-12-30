@@ -5,11 +5,33 @@
  */
 import { createSocket } from "node:dgram";
 import { createServer, type IncomingMessage } from "node:http";
+import { createWorker, type Worker } from "tesseract.js";
 import { crmMock, type SentMail, startSmtp } from "./mock-services";
 
 type Json = Record<string, unknown>;
 type Tpl = { id: string; name: string; language: string; status: string; category: string; components: Json[]; parameter_format: string };
 export type Hit = { method: string; path: string; token: string | null; body: Json | null; proof: boolean };
+
+/** Reads the picture for real, and answers in the two shapes that Azure uses. The key decides which version the "region" has. */
+let reader: Promise<Worker> | undefined;
+async function readText(raw: Buffer) {
+  reader ??= createWorker("eng", 1, { langPath: "node_modules/@tesseract.js-data/eng/4.0.0_best_int", cacheMethod: "none", gzip: true });
+  const { data } = await (await reader).recognize(raw, {}, { blocks: true });
+  return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines)).map((l) => ({ text: l.text.trim(), confidence: l.confidence / 100, height: l.bbox.y1 - l.bbox.y0 }));
+}
+const azureResults = new Map<string, unknown>();
+async function azure(path: string, key: string | undefined, raw: Buffer): Promise<{ status: number; body: unknown; headers?: Record<string, string> }> {
+  if (key !== "azure-key-new" && key !== "azure-key-old") return { status: 401, body: { error: { code: "401", message: "Access denied due to invalid subscription key or wrong API endpoint." } } };
+  if (path.includes("/analyzeResults/")) return { status: 200, body: azureResults.get(path.split("/").at(-1)!) };
+  const v4 = path === "computervision/imageanalysis:analyze";
+  if (v4 && key === "azure-key-old") return { status: 400, body: { error: { code: "InvalidRequest", message: "The feature is not supported in this region." } } };
+  const lines = await readText(raw);
+  const words = (l: (typeof lines)[number]) => l.text.split(" ").map((text) => ({ text, confidence: l.confidence }));
+  if (v4) return { status: 200, body: { readResult: { blocks: lines.length ? [{ lines: lines.map((l) => ({ text: l.text, boundingPolygon: [{ x: 0, y: 0 }, { x: 9, y: 0 }, { x: 9, y: l.height }, { x: 0, y: l.height }], words: words(l) })) }] : [] } } };
+  const id = `read-${azureResults.size + 1}`;
+  azureResults.set(id, { status: "succeeded", analyzeResult: { readResults: [{ lines: lines.map((l) => ({ text: l.text, boundingBox: [0, 0, 9, 0, 9, l.height, 0, l.height], words: words(l) })) }] } });
+  return { status: 202, body: null, headers: { "operation-location": `https://elsewhere.example/vision/v3.2/read/analyzeResults/${id}` } };
+}
 
 /** Answers TXT, A and AAAA questions from `records`, and "no such name" for the rest. */
 function startDns(port: number, records: Map<string, string[]>) {
@@ -216,9 +238,13 @@ export function startMock(port: number) {
       f[1].times--;
       return f[1].status === 0 ? void res.destroy() : send(f[1].status, f[1].body);
     }
+    if (first!.endsWith(".cognitiveservices.azure.com")) {
+      const r = await azure(path, req.headers["ocp-apim-subscription-key"] as string | undefined, raw);
+      return void res.writeHead(r.status, { "content-type": "application/json", ...r.headers }).end(JSON.stringify(r.body));
+    }
     const other = others.find(first!);
     const r = other ? other(req.method!, path, url.searchParams, token, body, new URLSearchParams(raw.toString()), raw.toString()) : first?.startsWith("v") ? meta(req.method!, path, url.searchParams, token, body, raw, type) : google(req.method!, first!, path, body, new URLSearchParams(raw.toString()), raw.toString());
     send(r.status ?? 200, r.body);
   });
-  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => (server.close(), dns.close(), smtp.close()) })));
+  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => (server.close(), dns.close(), smtp.close(), void reader?.then((w) => w.terminate())) })));
 }
