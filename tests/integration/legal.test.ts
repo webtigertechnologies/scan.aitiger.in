@@ -7,6 +7,7 @@ it.each([["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/data
     expect(r.status).toBe(200);
     const html = await r.text();
     expect(html).toContain(`<h1>${title}</h1>`);
+    expect(html).not.toContain("to be added]");
     expect(html).not.toMatch(/name="robots" content="noindex/);
   }
 });

@@ -1,7 +1,7 @@
 /** Who runs the app, as printed on the public privacy, terms and data deletion pages. An empty value shows as "to be added". */
 export const COMPANY = {
   /** Registered name with its form, such as "Example Pvt Ltd". */
-  name: "",
+  name: "Webtiger Technologies Private Limited",
   address: "B-8, Sector 2, Noida 201301, Uttar Pradesh, India",
   /** Public address for privacy questions and deletion requests. Someone has to read it. */
   email: "info@aitiger.in",
