@@ -53,6 +53,7 @@ export const mock = {
   state: async () => (await fetch(`${MOCK}/_state`)).json(),
   fail: (path: string, times: number, status: number, body: object | null = null) => fetch(`${MOCK}/_fail`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, times, status, body }) }),
   media: async (phone: string, data: Buffer, mime: string) => ((await (await fetch(`${MOCK}/_media/${phone}`, { method: "POST", headers: { "content-type": mime }, body: new Uint8Array(data) })).json()) as { id: string }).id,
+  dns: (name: string, values: string[]) => fetch(`${MOCK}/_dns`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, values }) }),
   touchPeople: () => fetch(`${MOCK}/_touch`),
 };
 export const sent = async (phone: string) => (await mock.log()).filter((h) => h.path.endsWith(`/${phone}/messages`) && h.body?.type).map((h) => h.body as any); // eslint-disable-line @typescript-eslint/no-explicit-any

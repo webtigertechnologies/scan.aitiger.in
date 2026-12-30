@@ -4,6 +4,7 @@ import { conflict, notFound } from "../errors";
 import { log } from "../logger";
 import { enqueue, queue, QUEUES, type QueueName } from "../queues";
 import { storage } from "../adapters/storage";
+import { unusedCardMedia } from "./cards";
 import { removeFiles } from "./files";
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000);
@@ -64,6 +65,7 @@ export async function retention() {
     if (m.recordingId) await removeFiles(await db.attachment.findMany({ where: { id: m.recordingId, organisationId: m.organisationId } }));
     await db.meeting.delete({ where: { id: m.id } });
   }
+  await removeFiles(await unusedCardMedia(ago(1440)));
   for (const e of await db.exportJob.findMany({ where: { expiresAt: { lt: new Date() }, attachmentId: { not: null } } })) {
     await removeFiles(await db.attachment.findMany({ where: { id: e.attachmentId! } }));
     await db.exportJob.update({ where: { id: e.id }, data: { attachmentId: null, status: "EXPIRED" } });
@@ -110,6 +112,7 @@ export async function buildExport(id: string) {
       suppressions: await db.suppressionRecord.findMany(w),
       emails: await db.emailMessage.findMany({ where: { organisationId: job.organisationId, purpose: "contact" } }),
       meetings: await db.meeting.findMany({ ...w, include: { transcript: true, summary: true, actions: true } }),
+      digitalCards: await db.digitalProfile.findMany({ ...w, include: { domain: { select: { host: true, verifiedHost: true, createdAt: true } } } }),
       attachments: await db.attachment.findMany({ ...w, select: { id: true, fileName: true, mimeType: true, size: true, contactId: true, createdAt: true } }),
       activity: await db.activityEvent.findMany(w),
       auditLog: await db.auditLog.findMany(w),

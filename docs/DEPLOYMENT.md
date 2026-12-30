@@ -58,6 +58,10 @@ The answer should be `{"status":"ok","checks":{"app":true,"database":true,"queue
 | `/api/v1/health/ready` | The app, database and queue all work. Point your uptime monitor here. |
 | Worker, port 3001, inside Docker only | Used by the container health check |
 
+## People's own card domains
+
+A person can connect a domain to their digital card. Caddy answers for every domain that leads to this server, but asks the app first and gets a certificate only for a domain whose owner proved control. Keep ports 80 and 443 open. With another reverse proxy you have to set up those certificates yourself. It must pass on the original `Host` header.
+
 ## Update
 
 ```bash
@@ -66,6 +70,7 @@ docker tag cardloop:latest cardloop:previous
 git pull
 docker compose build
 docker compose up -d --wait
+docker compose restart caddy    # reads a changed Caddyfile
 ```
 
 There is a short pause while the web app restarts. The worker finishes running jobs first.

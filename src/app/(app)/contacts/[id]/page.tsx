@@ -11,7 +11,7 @@ import { nameMap, teamOptions } from "@/server/services/accounts";
 import { contactVars, getContact } from "@/server/services/contacts";
 
 export const metadata = { title: "Contact" };
-const SOURCE: Record<string, string> = { manual: "Added by hand", scan: "Card scan", import: "CSV import", whatsapp: "WhatsApp" };
+const SOURCE: Record<string, string> = { manual: "Added by hand", scan: "Card scan", import: "CSV import", whatsapp: "WhatsApp", digital_card: "Digital card" };
 export default async function Page({ params, searchParams }: PageProps<"/contacts/[id]">) {
   const c = await pageCtx();
   const x = await getContact(c.orgId, (await params).id).catch(() => notFound());

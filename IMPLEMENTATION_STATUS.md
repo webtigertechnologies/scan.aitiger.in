@@ -29,9 +29,11 @@ Last updated: 30 December 2026
 | CRM webhook | Address checks and signing are tested. No delivery to a public endpoint was made. |
 | Docker Compose with HTTPS, migrations, health checks, non-root user | Run in full with a local certificate. **Not run on a public server or domain.** |
 | Backup, restore, key rotation | Run on real data. After deliberate damage the restore matched the original. |
+| My profile: digital card, public page, inquiries | Automated tests, and by hand in a browser at desktop and phone size |
+| Own domain for a card | Tested with a **stand-in for DNS** and with Caddy using a local certificate. **No real domain has been connected.** |
 | SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
-Test totals: 56 unit tests and 58 full-app tests.
+Test totals: 83 unit tests and 65 full-app tests.
 
 ## Needed from the owner
 
@@ -49,6 +51,8 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 
 ## Not built
 
+- Checking a GST number against the government's register (needs a paid service)
+- Showing Google ratings on a card (needs a Google Places key)
 - WhatsApp campaigns to many people
 - Checkout and payments
 - Two-step sign-in (only prepared in the data model)
