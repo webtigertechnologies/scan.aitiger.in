@@ -2,16 +2,18 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ActionForm, call, Copy, messageOf } from "./client";
+import { MobileField } from "./mobile";
 import { Field } from "./ui";
 
 export function InviteForm({ roles }: { roles: string[] }) {
-  const [r, setR] = useState<{ link: string; emailed: boolean } | null>(null);
+  const [r, setR] = useState<{ link: string; share: string } | null>(null);
+  const [phone, setPhone] = useState("");
   return (
     <div className="stack">
-      <ActionForm to="team/invitations" submit="Create invitation" reset onDone={(x) => setR(x as typeof r)}>
-        <div className="fields"><Field label="Email"><input name="email" type="email" required /></Field><Field label="Role"><select name="role" defaultValue="MEMBER">{roles.map((x) => <option key={x} value={x}>{x[0] + x.slice(1).toLowerCase()}</option>)}</select></Field></div>
+      <ActionForm to="team/invitations" submit="Create invitation" extra={{ phone }} onDone={(x) => { setR(x as typeof r); setPhone(""); }}>
+        <div className="fields"><MobileField value={phone} onChange={setPhone} /><Field label="Role"><select name="role" defaultValue="MEMBER">{roles.map((x) => <option key={x} value={x}>{x[0] + x.slice(1).toLowerCase()}</option>)}</select></Field></div>
       </ActionForm>
-      {r && <div className="note stack-s"><span>{r.emailed ? "The invitation was queued for email. You can also share this link:" : "Email is not set up on this server, so share this link yourself:"}</span><code>{r.link}</code><span><Copy text={r.link} label="Copy link" /></span><span className="small">It works once, for 7 days, and only for that email address. It is not shown again.</span></div>}
+      {r && <div className="note stack-s"><span>Send this link to your teammate:</span><code>{r.link}</code><span className="row"><a className="btn sm" href={r.share} target="_blank" rel="noreferrer">Send on WhatsApp</a><Copy text={r.link} label="Copy link" /></span><span className="small">It works once, for 7 days, and only with that mobile number. It is not shown again.</span></div>}
     </div>
   );
 }

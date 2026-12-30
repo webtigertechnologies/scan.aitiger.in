@@ -91,19 +91,22 @@ Do this once with your own test account before inviting customers:
 - Temporary errors and rate limits are retried with growing waits, up to five tries. A final refusal is shown with Meta's reason.
 - If the connection breaks and it is not known whether Meta accepted a message, it is marked Uncertain. Meta's later status report settles it, or a person confirms sending again.
 
-## Mobile sign-in (codes from the company number)
+## Sign-in codes (the company number)
 
-This is the company's own number, separate from every customer's WhatsApp connection. Until it is connected, tested and turned on, people see only email and password.
+This is the company's own number, separate from every customer's WhatsApp connection. **It is the only way to sign in.** Until it is connected and tested, a server shows "Sign-in is not open yet", and only a link made on the server lets someone in.
 
 1. In Meta, you need a WhatsApp Business Account with a phone number that is registered on the WhatsApp Business Platform.
 2. In **WhatsApp Manager > Message templates**, create a template of the category **Authentication** with the **Copy code** button, and wait until Meta approves it. Set the code to expire after 5 minutes.
 3. In **Business settings > System users**, make a system user with access to the app and the WhatsApp account. Generate a token that does not expire, with `whatsapp_business_messaging` and `whatsapp_business_management`.
-4. In the app, open **Super admin > Mobile sign-in**. Enter the account ID and the token, choose the number and the template, and save.
-5. Send yourself a test code and enter it. Then choose **Turn on mobile sign-in**.
+4. Sign in as a server administrator, with a link from the server the first time ([ADMIN_GUIDE.md](ADMIN_GUIDE.md)). Open **Super admin > Sign-in codes**. Enter the account ID and the token, choose the number and the template, and save.
+5. Send yourself a test code and enter it. Then choose **Start sending codes from it**.
+6. Add your own number under **Settings > My account**.
+
+To change the number or the token later, save the new details. The old number goes on sending until the new one has passed its test and you start it.
 
 Meta charges for each code. Only Indian mobile numbers can sign in.
 
-People who already have an email account add their number under **Settings > My account**. If they enter it on the sign-in page first, the app offers a new account instead.
+People with an account from the time of email sign-in who are still signed in see a reminder to add their number. The others need a link from the server.
 
 To try it without WhatsApp on your own computer, set `LOGIN_TEST_CODE=123456` in `.env`. The app shows the code on the page. A server ignores this setting.
 
@@ -126,7 +129,7 @@ Disconnecting revokes access at Google and erases the stored tokens. What is alr
 
 Set `EMAIL_PROVIDER=smtp`, `EMAIL_FROM` and the `SMTP_*` settings. Any SMTP service works, including Gmail and Outlook accounts that allow SMTP sign-in. Set up SPF, DKIM and DMARC for the sending domain, or messages may go to spam.
 
-Until then, invitations are shared as links and a forgotten password cannot be reset by email.
+This is only for messages from the app itself. Signing in and inviting people do not need it.
 
 ### A person's own mailbox
 

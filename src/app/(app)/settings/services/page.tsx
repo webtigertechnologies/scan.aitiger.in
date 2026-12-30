@@ -16,7 +16,7 @@ export default async function Page() {
     ["WhatsApp sign-up through Meta", metaConfigured(), "Set up", "Off. Business numbers cannot be connected yet."],
     ["Google sign-in", googleConfigured(), "Set up", "Off. Sheets, Calendar and Contacts cannot be connected yet."],
     ["Microsoft sign-in", microsoftConfigured(), "Set up", "Off. Outlook cannot be connected yet."],
-    ["Email from the app itself", emailConfigured(), `Sends as ${env().EMAIL_FROM}`, "Off. Invitations are shared as links, and password resets cannot be emailed. Your own mailbox under Email still works."],
+    ["Email from the app itself", emailConfigured(), `Sends as ${env().EMAIL_FROM}`, "Off. Your own mailbox under Email still works."],
     ["Maps", mapsConfigured(), env().MAPS_PROVIDER, "Off. Nearby search is unavailable."],
     ["Billing", false, "", "Off. No payment provider is set up, so nobody is charged."],
   ];

@@ -5,7 +5,7 @@ import { graph, MetaError, type MetaTemplate } from "../adapters/meta/graph";
 import { decrypt, encrypt, hashToken, safeEqual, sixDigits } from "../crypto";
 import { db } from "../db";
 import { testLoginCode } from "../env";
-import { AppError, badRequest, conflict, notConfigured } from "../errors";
+import { AppError, badRequest, conflict, notConfigured, notFound } from "../errors";
 import { log } from "../logger";
 import { withinLimit } from "../redis";
 import { record } from "./platform";
@@ -18,15 +18,17 @@ import { record } from "./platform";
 
 const MINUTES = 5;
 const TRIES = 5;
-const ID = "company";
+/** The number in use, and a new one that still has to pass its test. */
+const LIVE = "company";
+const DRAFT = "draft";
 const TOKEN = "login-sender:token";
 const SECRET = "login-sender:app-secret";
 
 // ───────── Codes ─────────
 
-/** "whatsapp" sends real codes, "test" uses the fixed code of a local copy, "off" hides mobile sign-in. */
+/** "whatsapp" sends real codes, "test" uses the fixed code of a local copy, "off" means that nobody can get a code. */
 export async function codeMode(): Promise<"whatsapp" | "test" | "off"> {
-  if (await db.loginSender.findFirst({ where: { id: ID, enabled: true }, select: { id: true } })) return "whatsapp";
+  if (await db.loginSender.findUnique({ where: { id: LIVE }, select: { id: true } })) return "whatsapp";
   return testLoginCode() ? "test" : "off";
 }
 
@@ -39,7 +41,7 @@ const hashOf = (id: string, code: string) => hashToken(`login-code:${id}:${code}
  */
 export async function sendCode(phone: string, purpose: CodePurpose, userId?: string): Promise<{ id: string; testCode?: string }> {
   const mode = purpose === "TEST" ? "whatsapp" : await codeMode();
-  if (mode === "off") throw notConfigured("Signing in with a mobile number is not available yet. Use your email.");
+  if (mode === "off") throw notConfigured("Sign-in is not open yet, because no WhatsApp number is connected for the codes.");
   const test = mode === "test" ? testLoginCode()! : undefined;
   if (!test) {
     const k = hashToken(phone);
@@ -51,7 +53,7 @@ export async function sendCode(phone: string, purpose: CodePurpose, userId?: str
   await db.loginCode.update({ where: { id: row.id }, data: { codeHash: hashOf(row.id, code) } });
   if (test) return { id: row.id, testCode: test };
   try {
-    await deliver(phone, code);
+    await deliver(phone, code, purpose === "TEST" ? DRAFT : LIVE);
   } catch (e) {
     await db.loginCode.delete({ where: { id: row.id } });
     // Meta's own words help an administrator who is testing. Everyone else gets a way forward.
@@ -74,8 +76,8 @@ export async function redeemCode(id: string, code: string, purpose: CodePurpose,
   return row.phone;
 }
 
-async function deliver(phone: string, code: string) {
-  const s = await db.loginSender.findUnique({ where: { id: ID } });
+async function deliver(phone: string, code: string, which: string) {
+  const s = await db.loginSender.findUnique({ where: { id: which } });
   if (!s) throw notConfigured("No company number is connected.");
   const text = [{ type: "text", text: code }];
   try {
@@ -90,10 +92,10 @@ async function deliver(phone: string, code: string) {
     // It may still arrive, so the person should be able to type it.
     if (e instanceof MetaError && e.uncertain) return;
     log.error({ err: e as Error }, "sign-in code not sent");
-    await db.loginSender.updateMany({ where: { id: ID }, data: { lastError: e instanceof MetaError ? e.message.slice(0, 500) : "The code could not be sent.", lastErrorAt: new Date() } });
+    await db.loginSender.updateMany({ where: { id: which }, data: { lastError: e instanceof MetaError ? e.message.slice(0, 500) : "The code could not be sent.", lastErrorAt: new Date() } });
     throw e;
   }
-  if (s.lastError) await db.loginSender.updateMany({ where: { id: ID }, data: { lastError: null, lastErrorAt: null } });
+  if (s.lastError) await db.loginSender.updateMany({ where: { id: which }, data: { lastError: null, lastErrorAt: null } });
 }
 
 // ───────── The company number ─────────
@@ -118,7 +120,7 @@ export async function checkSender(i: SenderAccess) {
   }
 }
 
-/** Saved settings start turned off. They can be turned on once a code sent with them has arrived. */
+/** Saved beside the number in use, which goes on sending until the new one has passed its test and is started. */
 export async function saveSender(a: Admin, i: SenderAccess & { phoneNumberId: string; templateName: string; templateLanguage: string }) {
   const found = await checkSender(i);
   const phone = found.phones.find((p) => p.id === i.phoneNumberId);
@@ -127,43 +129,51 @@ export async function saveSender(a: Admin, i: SenderAccess & { phoneNumberId: st
   const data = {
     wabaId: i.wabaId, phoneNumberId: phone.id, displayNumber: phone.number, verifiedName: phone.name,
     tokenEnc: encrypt(i.token, TOKEN), appSecretEnc: i.appSecret ? encrypt(i.appSecret, SECRET) : null,
-    templateName: i.templateName, templateLanguage: i.templateLanguage, testedAt: null, enabled: false, lastError: null, lastErrorAt: null,
+    templateName: i.templateName, templateLanguage: i.templateLanguage, testedAt: null, lastError: null, lastErrorAt: null,
   };
   await db.$transaction(async (tx) => {
     // A code sent with the old settings must not prove the new ones.
     await tx.loginCode.deleteMany({ where: { purpose: "TEST" } });
-    await tx.loginSender.upsert({ where: { id: ID }, create: { id: ID, ...data }, update: data });
+    await tx.loginSender.upsert({ where: { id: DRAFT }, create: { id: DRAFT, ...data }, update: data });
     await record(a, "login_sender.saved", { label: phone.number }, { template: i.templateName }, tx);
   });
 }
 
 /** For screens. Never holds the stored access. */
-export const getSender = () => db.loginSender.findUnique({ where: { id: ID }, select: { wabaId: true, phoneNumberId: true, displayNumber: true, verifiedName: true, templateName: true, templateLanguage: true, testedAt: true, enabled: true, lastError: true, lastErrorAt: true } });
-/** People who would have no way to sign in without codes. */
-export const mobileOnly = () => db.user.count({ where: { deletedAt: null, phone: { not: null }, passwordHash: null } });
+export async function getSenders() {
+  const rows = await db.loginSender.findMany({ select: { id: true, wabaId: true, phoneNumberId: true, displayNumber: true, verifiedName: true, templateName: true, templateLanguage: true, testedAt: true, lastError: true, lastErrorAt: true } });
+  return { live: rows.find((r) => r.id === LIVE) ?? null, draft: rows.find((r) => r.id === DRAFT) ?? null };
+}
 
 export async function testSender(a: Admin, phone: string) {
-  if (!(await getSender())) throw notConfigured("Save the company number first.");
+  if (!(await getSenders()).draft) throw notConfigured("Save the company number first.");
   return sendCode(phone, "TEST", a.userId);
 }
 export async function confirmTest(a: Admin, id: string, code: string) {
   const phone = await redeemCode(id, code, "TEST", a.userId);
-  await db.loginSender.updateMany({ where: { id: ID }, data: { testedAt: new Date() } });
+  await db.loginSender.updateMany({ where: { id: DRAFT }, data: { testedAt: new Date() } });
   await record(a, "login_sender.tested", { label: prettyMobile(phone) });
 }
 
-export async function setSenderOn(a: Admin, on: boolean) {
-  const s = await getSender();
-  if (!s) throw notConfigured("Save the company number first.");
-  if (on && !s.testedAt) throw conflict("Send yourself a test code and enter it first.");
-  // Checked again in the update, in case the settings were replaced a moment ago.
-  const r = await db.loginSender.updateMany({ where: { id: ID, ...(on ? { testedAt: { not: null } } : {}) }, data: { enabled: on } });
-  if (!r.count) throw conflict("The settings have just changed. Reload the page.");
-  await record(a, on ? "login_sender.on" : "login_sender.off", { label: s.displayNumber ?? s.phoneNumberId });
+/** Puts the tested number into use, in place of the one before. */
+export async function startSender(a: Admin) {
+  await db.$transaction(async (tx) => {
+    const d = await tx.loginSender.findUnique({ where: { id: DRAFT } });
+    if (!d) throw notConfigured("Save the company number first.");
+    if (!d.testedAt) throw conflict("Send yourself a test code and enter it first.");
+    await tx.loginSender.deleteMany({ where: { id: LIVE } });
+    // The stamp makes sure that these are still the settings that were tested.
+    const r = await tx.loginSender.updateMany({ where: { id: DRAFT, testedAt: d.testedAt }, data: { id: LIVE } });
+    if (!r.count) throw conflict("The settings have just changed. Reload the page.");
+    await record(a, "login_sender.on", { label: d.displayNumber ?? d.phoneNumberId }, undefined, tx);
+  });
 }
-export async function removeSender(a: Admin) {
-  const s = await getSender();
-  if (!s) return;
-  await db.loginSender.deleteMany({ where: { id: ID } });
+
+/** Codes are the only way in, so the number in use can be replaced but not removed. A local copy can go back to its test code. */
+export async function removeSender(a: Admin, which: string) {
+  const s = which === LIVE || which === DRAFT ? (await getSenders())[which === LIVE ? "live" : "draft"] : null;
+  if (!s) throw notFound("Number");
+  if (which === LIVE && !testLoginCode()) throw conflict("Nobody could sign in without this number. Connect another one to replace it.");
+  await db.loginSender.deleteMany({ where: { id: which } });
   await record(a, "login_sender.removed", { label: s.displayNumber ?? s.phoneNumberId });
 }

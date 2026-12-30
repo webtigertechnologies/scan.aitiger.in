@@ -1,17 +1,35 @@
 "use client";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CODE_LENGTH, prettyMobile, RESEND_AFTER, tenDigits, toE164 } from "@/lib/mobile";
+import { CODE_LENGTH, numberProblem, prettyMobile, RESEND_AFTER, tenDigits, toE164 } from "@/lib/mobile";
 import { ApiError, call, formJson, messageOf } from "./client";
 import { Field } from "./ui";
 
 type Sent = { id: string; testCode?: string };
 
-export function MobileField({ value, onChange, label = "Mobile number", focus }: { value: string; onChange: (v: string) => void; label?: string; focus?: boolean }) {
+/** Takes digits only, ten at most, and says what is wrong. `check` shows a problem even before the person leaves the field. */
+export function MobileField({ value, onChange, label = "Mobile number", focus, check }: { value: string; onChange: (v: string) => void; label?: string; focus?: boolean; check?: boolean }) {
+  const [left, setLeft] = useState(false);
+  const [refused, setRefused] = useState("");
+  const wrongStart = value !== "" && !/^[6-9]/.test(value);
+  const problem = refused || (check || (left && value) || wrongStart ? numberProblem(value) : null);
+  function change(typed: string) {
+    const digits = typed.replace(/\D/g, "");
+    // A number pasted with +91 or 0 in front, or with spaces, is understood.
+    const whole = tenDigits(typed);
+    const next = whole ?? digits.slice(0, 10);
+    setRefused(whole ? "" : /\D/.test(typed) ? "Only numbers can be entered here." : digits.length > 10 ? "A mobile number has only 10 digits." : "");
+    setLeft(false);
+    onChange(next);
+  }
   return (
-    <Field label={label}>
-      <span className="mobile"><span aria-hidden="true">+91</span><input type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10-digit number" aria-label={`${label}, 10 digits, India`} value={value} autoFocus={focus} required onChange={(e) => onChange(tenDigits(e.target.value) ?? e.target.value.replace(/\D/g, "").slice(0, 12))} /></span>
-    </Field>
+    <div className="stack-s">
+      <Field label={label}>
+        <span className="mobile"><span aria-hidden="true">+91</span><input type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10-digit number" aria-label={`${label}, 10 digits, India`} aria-invalid={problem ? true : undefined} value={value} autoFocus={focus} onChange={(e) => change(e.target.value)} onBlur={() => { setLeft(true); setRefused(""); }} /></span>
+      </Field>
+      {problem && <p className="small bad-hint" role="alert">{problem}</p>}
+    </div>
   );
 }
 
@@ -72,20 +90,23 @@ export function CodeStep({ phone, first, send, check, onBack, submit = "Verify a
   );
 }
 
+type Invite = { token: string; org: string; ten: string };
 /** Mobile number, then the code, then a name for people who are new. */
-export function MobileSignIn({ signup, referral, title }: { signup: boolean; referral?: string; title: string }) {
+export function MobileSignIn({ signup, referral, title, invite }: { signup: boolean; referral?: string; title: string; invite?: Invite }) {
   const router = useRouter();
   const zone = useSyncExternalStore(() => () => undefined, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => "Asia/Kolkata");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(invite?.ten ?? "");
+  const [checked, setChecked] = useState(false);
   const [sent, setSent] = useState<Sent | null>(null);
   const [ticket, setTicket] = useState("");
   const [s, set] = useState<{ busy?: boolean; error?: string }>({});
   const send = () => call<Sent>("POST", "auth/code", { phone });
-  const enter = () => { router.push("/"); router.refresh(); };
+  const enter = (to = "/") => { router.push(to); router.refresh(); };
   async function start(e: FormEvent) {
     e.preventDefault();
     if (s.busy) return;
-    if (!tenDigits(phone)) return set({ error: "Enter a 10-digit Indian mobile number." });
+    setChecked(true);
+    if (numberProblem(phone)) return set({});
     set({ busy: true });
     try {
       setSent(await send());
@@ -100,7 +121,7 @@ export function MobileSignIn({ signup, referral, title }: { signup: boolean; ref
     const f = formJson(e.currentTarget);
     set({ busy: true });
     try {
-      await call("POST", "auth/code/signup", { ...f, ticket, timezone: zone, referralCode: referral });
+      await call("POST", "auth/code/signup", { ...f, ticket, timezone: zone, inviteToken: invite?.token, referralCode: referral });
       enter();
     } catch (x) {
       if (x instanceof ApiError && x.code === "ticket_expired") { setTicket(""); setSent(null); }
@@ -114,14 +135,13 @@ export function MobileSignIn({ signup, referral, title }: { signup: boolean; ref
         <h2 className="gate-title">Welcome. What is your name?</h2>
         {signup ? (
           <form className="stack" onSubmit={create}>
-            <p><strong className="num">{prettyMobile(toE164(phone))}</strong> is confirmed. It is new here, so this makes a new account.</p>
+            <p><strong className="num">{prettyMobile(toE164(phone))}</strong> is confirmed. {invite ? `Your account joins ${invite.org}.` : "It is new here, so this makes a new account."}</p>
             <Field label="Your name"><input name="name" autoComplete="name" autoFocus required maxLength={100} /></Field>
-            <Field label="Company or team name" hint="Optional. Leave it empty to work on your own."><input name="workspace" autoComplete="organization" maxLength={100} /></Field>
+            {!invite && <Field label="Company or team name" hint="Optional. Leave it empty to work on your own."><input name="workspace" autoComplete="organization" maxLength={100} /></Field>}
             {error}
             <button className="btn primary" disabled={s.busy}>{s.busy ? "Creating…" : "Create account"}</button>
-            <p className="small soft">Already have an account with an email? Sign in with your email below, then add this number under Settings, My account.</p>
           </form>
-        ) : <p className="note warn">No account uses {prettyMobile(toE164(phone))}, and sign-up is closed on this server. If you have an account with an email, sign in with it and add this number under Settings, My account.</p>}
+        ) : <p className="note warn">No account uses {prettyMobile(toE164(phone))}, and sign-up is closed. Ask a workspace administrator for an invitation.</p>}
       </>
     );
   }
@@ -132,11 +152,11 @@ export function MobileSignIn({ signup, referral, title }: { signup: boolean; ref
         <CodeStep phone={phone} first={sent} send={send} onBack={() => setSent(null)} check={async (id, code) => {
           const r = await call<{ ticket?: string }>("POST", "auth/code/verify", { id, code });
           if (r.ticket) setTicket(r.ticket);
-          else enter();
+          else enter(invite ? `/invite?token=${encodeURIComponent(invite.token)}` : "/");
         }} />
       ) : (
-        <form className="stack" onSubmit={start}>
-          <MobileField value={phone} onChange={setPhone} focus />
+        <form className="stack" onSubmit={start} noValidate>
+          <MobileField value={phone} onChange={(v) => { setPhone(v); setChecked(false); }} focus check={checked} />
           {error}
           <button className="btn primary" disabled={s.busy}>{s.busy ? "Sending…" : "Continue"}</button>
           <p className="small soft">We send a 6-digit code to this number on WhatsApp.</p>
@@ -146,48 +166,40 @@ export function MobileSignIn({ signup, referral, title }: { signup: boolean; ref
   );
 }
 
-/** In My account: add, change or remove the number that signs this person in. */
-export function MyMobile({ current, hasPassword }: { current: string | null; hasPassword: boolean }) {
+/** In My account: add or change the number that signs this person in. */
+export function MyMobile({ current, fresh }: { current: string | null; fresh: boolean }) {
   const router = useRouter();
   const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
+  const [checked, setChecked] = useState(false);
   const [sent, setSent] = useState<Sent | null>(null);
   const [s, set] = useState<{ busy?: boolean; error?: string; ok?: string }>({});
-  const send = () => call<Sent>("POST", "me/phone", { phone, ...(hasPassword ? { password } : {}) });
-  async function run(f: () => Promise<unknown>, ok?: string) {
-    set({ busy: true });
-    try {
-      await f();
-      set({ ok });
-    } catch (e) {
-      set({ error: messageOf(e) });
-    }
-  }
+  const send = () => call<Sent>("POST", "me/phone", { phone });
+  const about = current ? <p>You sign in with <strong className="num">{prettyMobile(current)}</strong>.</p> : <p className="note warn">Add your number now. It is the only way to sign in again.</p>;
   if (sent) {
     return <CodeStep phone={phone} first={sent} send={send} onBack={() => setSent(null)} submit="Save number" check={async (id, code) => {
       await call("POST", "me/phone/verify", { id, code });
-      setSent(null); setPhone(""); setPassword("");
-      set({ ok: "Saved. You can now sign in with this number." });
+      setSent(null); setPhone(""); setChecked(false);
+      set({ ok: "Saved. Sign in with this number from now on." });
       router.refresh();
     }} />;
   }
+  if (current && !fresh) return <div className="stack">{s.ok ? <p className="note good" role="status">{s.ok}</p> : about}<p className="small soft">To change it, sign out, sign in again and come back here within ten minutes. This protects your account.</p></div>;
   return (
-    <form className="stack" onSubmit={(e) => {
+    <form className="stack" noValidate onSubmit={async (e) => {
       e.preventDefault();
-      if (!tenDigits(phone)) return set({ error: "Enter a 10-digit Indian mobile number." });
-      void run(async () => setSent(await send()));
+      setChecked(true);
+      if (s.busy || numberProblem(phone)) return;
+      set({ busy: true });
+      try { setSent(await send()); set({}); } catch (x) { set({ error: messageOf(x) }); }
     }}>
-      <p>{current ? <>You sign in with <strong className="num">{prettyMobile(current)}</strong>.</> : "Add your number to sign in with a code on WhatsApp instead of your password. Your email keeps working too."}</p>
-      <div className="fields">
-        <MobileField label={current ? "New mobile number" : "Mobile number"} value={phone} onChange={setPhone} />
-        {hasPassword && <Field label="Your password"><input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
-      </div>
+      {about}
+      <MobileField label={current ? "New mobile number" : "Mobile number"} value={phone} onChange={(v) => { setPhone(v); setChecked(false); }} check={checked} />
       {s.error && <p className="note bad" role="alert">{s.error}</p>}
       {s.ok && <p className="note good" role="status">{s.ok}</p>}
-      <div className="row">
-        <button className="btn primary" disabled={s.busy}>Send code</button>
-        {current && hasPassword && <button type="button" className="btn danger" disabled={s.busy} onClick={() => (password ? run(async () => { await call("POST", "me/phone/remove", { password }); setPassword(""); router.refresh(); }, "Removed. Sign in with your email from now on.") : set({ error: "Enter your password first." }))}>Remove number</button>}
-      </div>
+      <div><button className="btn primary" disabled={s.busy}>Send code</button></div>
     </form>
   );
 }
+
+/** Shown on every page to people whose account has no number yet. */
+export const AddMobileNote = () => <p className="note warn" style={{ borderRadius: 0 }}>Signing in now works only with a mobile number. <Link href="/settings/account">Add yours now</Link>, or you cannot get back in after signing out.</p>;

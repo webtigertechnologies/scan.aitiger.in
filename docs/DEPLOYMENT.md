@@ -50,7 +50,14 @@ docker compose ps
 curl https://crm.example.com/api/v1/health/ready
 ```
 
-The answer should be `{"status":"ok","checks":{"app":true,"database":true,"queue":true}}`. Open the address and create the first account. That person owns their workspace. To stop strangers from signing up, set `SIGNUP_ENABLED=false` in `.env` and run `docker compose up -d`. Invitations keep working.
+The answer should be `{"status":"ok","checks":{"app":true,"database":true,"queue":true}}`. Sign-in needs the company's WhatsApp number, so make the first account on the server:
+
+```bash
+docker compose exec web node dist/sign-in-link.js 9876543210 "Your Name"
+docker compose exec web node dist/admin-grant.js 9876543210
+```
+
+Open the link within 15 minutes, then connect the number as described under **Sign-in codes** in [INTEGRATIONS.md](INTEGRATIONS.md). After that anyone can sign in with their mobile number. To stop strangers from signing up, set `SIGNUP_ENABLED=false` in `.env` and run `docker compose up -d`. Invitations keep working.
 
 | Address | Use |
 | --- | --- |

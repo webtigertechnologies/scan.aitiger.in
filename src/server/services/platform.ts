@@ -2,11 +2,9 @@ import { randomUUID } from "node:crypto";
 import { loginName } from "@/lib/mobile";
 import { audit } from "../audit";
 import type { Admin } from "../auth/session";
-import { emailConfigured } from "../adapters/email";
 import { db, type Prisma, type Tx } from "../db";
-import { badRequest, conflict, notConfigured, notFound } from "../errors";
+import { badRequest, conflict, notFound } from "../errors";
 import { queue, QUEUES, type QueueName } from "../queues";
-import { requestReset } from "./accounts";
 import { usageSummary } from "./usage";
 
 /*
@@ -52,7 +50,7 @@ export type WorkspaceFilter = { q?: string; status?: string; plan?: string };
 export async function listWorkspaces(f: WorkspaceFilter, p: { page: number; pageSize: number }) {
   const q = f.q?.trim();
   const where: Prisma.OrganisationWhereInput = {
-    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { memberships: { some: { status: "ACTIVE", user: { OR: [{ email: { contains: q, mode: "insensitive" } }, { name: { contains: q, mode: "insensitive" } }] } } } }] } : {}),
+    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { memberships: { some: { status: "ACTIVE", user: { OR: [{ email: { contains: q, mode: "insensitive" } }, { name: { contains: q, mode: "insensitive" } }, ...(q.replace(/\D/g, "").length > 3 ? [{ phone: { contains: q.replace(/\D/g, "") } }] : [])] } } } }] } : {}),
     ...(f.status === "suspended" ? { suspendedAt: { not: null } } : f.status === "deleting" ? { deletionRequestedAt: { not: null } } : f.status === "active" ? { suspendedAt: null, deletionRequestedAt: null } : {}),
     ...(f.plan === "none" ? { subscription: null } : f.plan ? { subscription: { planId: f.plan } } : {}),
   };
@@ -182,15 +180,6 @@ export async function signOutPerson(a: Admin, id: string) {
   const r = await db.session.deleteMany({ where: { userId: id } });
   await record(a, "person.signed_out", { id, label: loginName(u) }, { sessions: r.count });
 }
-/** The link goes only to the person. Showing it here would let an administrator open their account. */
-export async function sendReset(a: Admin, id: string) {
-  if (!emailConfigured()) throw notConfigured("Email is not set up on this server, so the link cannot be sent. Add the SMTP settings first.");
-  const u = await person(id);
-  if (!u.email) throw badRequest("This person signs in with a mobile number and has no password.");
-  await requestReset(u.email);
-  await record(a, "person.reset_sent", { id, label: u.email });
-}
-
 // ───────── Plans ─────────
 
 export const listPlans = () => db.plan.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { subscriptions: true } } } });

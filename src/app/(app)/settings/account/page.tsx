@@ -5,6 +5,7 @@ import { db } from "@/server/db";
 import { loginName } from "@/lib/mobile";
 import { pageCtx } from "@/server/page";
 import { SubPage } from "@/components/settings";
+import { recentlySignedIn } from "@/server/services/accounts";
 import { codeMode } from "@/server/services/login-codes";
 
 export const metadata = { title: "My account" };
@@ -12,7 +13,7 @@ const LOCALES = { "en-IN": "English (India)", "en-GB": "English (UK)", "en-US": 
 export default async function Page() {
   const c = await pageCtx();
   const user = await db.user.findUniqueOrThrow({ where: { id: c.userId } });
-  const mobile = (await codeMode()) !== "off";
+  const [mode, fresh] = [await codeMode(), await recentlySignedIn(c)];
   return (
     <SubPage title="My account" sub={`Signed in as ${loginName(user)}`}>
       <Card>
@@ -25,7 +26,7 @@ export default async function Page() {
           {user.email && <Check name="notifyEmail" on={user.notifyEmail}>By email</Check>}
         </ActionForm>
       </Card>
-      {mobile && <Card title="Mobile number for signing in"><MyMobile current={user.phone} hasPassword={Boolean(user.passwordHash)} /></Card>}
+      <Card title="Mobile number for signing in">{mode === "off" ? <p className="note warn">Codes cannot be sent yet, because no company WhatsApp number is connected.{user.isPlatformAdmin && <> <a href="/admin/sign-in">Connect it</a></>}</p> : <MyMobile current={user.phone} fresh={fresh} />}</Card>
       <Card title="Another workspace"><p className="small soft">For a second company or team. You can switch between them at the top of the page.</p><ActionForm to="workspaces" submit="Create workspace" next="/"><Field label="Name"><input name="name" required maxLength={100} /></Field></ActionForm></Card>
     </SubPage>
   );

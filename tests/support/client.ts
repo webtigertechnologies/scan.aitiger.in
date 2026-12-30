@@ -6,9 +6,26 @@ export const APP = "http://localhost:3100";
 export const MOCK = "http://localhost:3190";
 type R = { status: number; body: any; res: Response }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+let next = 6_000_000_000 + Math.floor(Math.random() * 3_900_000_000);
+export const newNumber = () => String(next++);
+export const COMPANY = "177700010001";
+export const codeSentTo = async (phone: string) => (await sent(phoneOf(COMPANY))).filter((m) => m.to === `91${phone}`).at(-1)?.template.components[0].parameters[0].text as string;
+
 export class Person {
   cookie = "";
-  constructor(public name = "Test Person", public email = `${randomUUID()}@example.com`) {}
+  constructor(public name = "Test Person", public phone = newNumber()) {}
+  /** For things that need an address. Accounts have none. */
+  readonly email = `${randomUUID()}@example.com`;
+  /** Asks for a code and enters it: the fixed one, or the one that reached the stand-in for Meta. */
+  async enter(phone = this.phone): Promise<{ ticket?: string }> {
+    const { id, testCode } = await this.ok("POST", "auth/code", { phone });
+    return this.ok("POST", "auth/code/verify", { id, code: testCode ?? (await codeSentTo(phone)) });
+  }
+  async join(extra: object = {}) {
+    const { ticket } = await this.enter();
+    await this.ok("POST", "auth/code/signup", { ticket, name: this.name, timezone: "Asia/Kolkata", ...extra });
+    return this;
+  }
   async raw(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     const form = body instanceof FormData;
     const res = await fetch(`${APP}${path}`, { method, redirect: "manual", headers: { origin: APP, cookie: this.cookie, ...(body && !form ? { "content-type": "application/json" } : {}), ...headers }, body: form ? body : body ? JSON.stringify(body) : undefined });
@@ -35,9 +52,7 @@ export class Person {
   }
 }
 export async function signUp(workspace?: string, extra: object = {}) {
-  const p = new Person();
-  await p.ok("POST", "auth/signup", { name: p.name, email: p.email, password: "a-long-password", workspace, timezone: "Asia/Kolkata", ...extra });
-  return p;
+  return new Person().join({ workspace, ...extra });
 }
 export async function until<T>(what: string, f: () => Promise<T | false | null | undefined>, ms = 20_000): Promise<T> {
   const end = Date.now() + ms;

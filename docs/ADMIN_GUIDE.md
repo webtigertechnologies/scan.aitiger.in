@@ -74,15 +74,22 @@ Everyone builds their own card in **My profile**. To use their own domain, a per
 
 Only list events you are allowed to publish, in your own words, with the source and the date you checked it. The app records referral rewards but does not pay them.
 
-## Someone forgot their password
+## Someone cannot sign in
 
-With email set up, they use **Forgot your password?**. Without email there is no reset, so set up email before you invite many people.
+Everyone signs in with a mobile number and a code on WhatsApp. There is no email or password sign-in. Someone who lost their number, or whose account is from the time of email sign-in and has no number, needs a link made on the server:
 
-People who sign in with a mobile number have no password. If someone loses their number and has no email on the account, there is no way to give it back to them from inside the app.
+```bash
+docker compose exec web node dist/sign-in-link.js person@example.com
+docker compose exec web node dist/sign-in-link.js 9876543210
+```
+
+The link signs that person in once, within 15 minutes. Whoever opens it is signed in as them, so first be sure who is asking, and send it to nobody else. They then set their number under **Settings > My account**. The admin log records every link.
+
+Someone with an old account must use this link before they type their number on the sign-in page. Otherwise they get a second, empty account, and the number stays with it until that account is deleted.
 
 ## Super admin
 
-For the owner of the service, to manage every customer's workspace. Sign up in the app first, then make your account a server administrator on the server:
+For the owner of the service, to manage every customer's workspace. Sign in to the app first, then make your account a server administrator on the server:
 
 ```bash
 docker compose exec web node dist/admin-grant.js person@example.com
@@ -90,19 +97,19 @@ docker compose exec web node dist/admin-grant.js 9876543210
 docker compose exec web node dist/admin-grant.js person@example.com --revoke
 ```
 
-Reload the app and choose **Super admin** in the menu, or open `/admin`. Nobody can get this right from inside the app. Give it to very few people, with strong passwords: two-step sign-in is not built yet. The same right covers the event directory and referral rewards.
+Reload the app and choose **Super admin** in the menu, or open `/admin`. Nobody can get this right from inside the app. Give it to very few people, and only to people who keep their mobile number safe: whoever holds it can sign in. Two-step sign-in is not built yet. The same right covers the event directory and referral rewards.
 
 | Page | Use |
 | --- | --- |
 | **Overview** | Totals, WhatsApp connection states, which services have settings, and waiting or failed background work |
-| **Workspaces** | Find a customer by workspace, person or email. See its people, use, plan and connection states. Change its plan, suspend it or reactivate it. |
-| **People** | Find an account, sign it out everywhere, or email it a password reset link (needs email set up) |
-| **Mobile sign-in** | Connect, test, turn on or remove the company's WhatsApp number that sends sign-in codes. Steps: [INTEGRATIONS.md](INTEGRATIONS.md). |
+| **Workspaces** | Find a customer by workspace, person, mobile number or email. See its people, use, plan and connection states. Change its plan, suspend it or reactivate it. |
+| **People** | Find an account, or sign it out everywhere |
+| **Sign-in codes** | Connect, test and replace the company's WhatsApp number that sends sign-in codes. Steps: [INTEGRATIONS.md](INTEGRATIONS.md). |
 | **Support** | Questions people sent from **Settings > Chat with support**. Your answer appears there and as an alert. The chat stays closed until the server has at least one administrator. |
 | **Plans** | Limits on people, card scans and WhatsApp messages. The default plan also applies to workspaces without a plan of their own. |
 | **Admin log** | Every change made here or with the command above. It stays after a workspace is deleted. |
 
-You cannot open a customer's contacts, notes, messages or files here, and cannot sign in as them.
+You cannot open a customer's contacts, notes, messages or files here, and cannot sign in as them. Someone with access to the server itself can make a sign-in link for any account, as described above.
 
 **Suspending a workspace** locks everyone in it out at once and shows them your reason. Its public profiles are hidden. Messages waiting to be sent are cancelled. Reminders, card reading and syncs wait. Incoming WhatsApp messages are still saved. Data retention and a deletion that an owner already asked for carry on.
 

@@ -24,7 +24,7 @@ Last updated: 30 December 2026
 | Part | Checked by |
 | --- | --- |
 | Accounts, roles, separate workspaces, contacts, import, export, merge, tasks, reminders | Automated tests against the production build, and by hand in a browser |
-| Super admin panel, suspension, plan limits | Automated tests against the production build, and by hand in a browser. The password reset email was **not** sent, because no mail service is connected. |
+| Super admin panel, suspension, plan limits | Automated tests against the production build, and by hand in a browser. |
 | Card photo to saved contact | Real reading on this server with generated card images. **Not tried on photos of real cards.** |
 | WhatsApp connection, webhooks, templates, sending, statuses, media, opt-out, assistant, automation | Automated tests against a **local stand-in** for Meta. Meta's own window was never opened. |
 | Google Sheets, Contacts, Calendar | Automated tests against a **local stand-in** |
@@ -34,12 +34,12 @@ Last updated: 30 December 2026
 | My profile: digital card, public page, inquiries | Automated tests, and by hand in a browser at desktop and phone size |
 | Own domain for a card | Tested with a **stand-in for DNS** and with Caddy using a local certificate. **No real domain has been connected.** |
 | Own mailbox (password and Microsoft sign-in), email after a scan, HubSpot, Zoho CRM, Salesforce | Automated tests against **local stand-ins**. No real mailbox or CRM has been connected. |
-| Mobile sign-in, company number for codes | Automated tests with the fixed test code and against a **local stand-in** for Meta, and by hand in a browser. **No code was ever sent on real WhatsApp.** |
+| Sign-in with a mobile number, invitations by number, sign-in links from the server, company number for codes | Automated tests with the fixed test code and against a **local stand-in** for Meta, and by hand in a browser. **No code was ever sent on real WhatsApp.** |
 | Preferences, selfie frame, Excel import, visits, enquiries, support chat, light and dark | Automated tests, and by hand in a browser at desktop and phone size |
 | Translating cards | One test against a **stand-in** for Anthropic. Never run on a real card. |
 | Server SMTP, Anthropic, Google Vision, transcription, S3, maps | Written, but **never run** against a real or stand-in service |
 
-Test totals: 91 unit tests and 93 full-app tests.
+Test totals: 93 unit tests and 94 full-app tests.
 
 ## Needed from the owner
 
@@ -47,7 +47,7 @@ Test totals: 91 unit tests and 93 full-app tests.
 | --- | --- |
 | Going online | A VPS, a domain, privacy notice and terms |
 | WhatsApp | Meta app ID, a **newly reset** app secret, Embedded Signup configuration ID, Advanced Access for `whatsapp_business_management` and `whatsapp_business_messaging`, a test number, payment method |
-| Mobile sign-in | The company's own WhatsApp Business Platform number, a permanent access token and an approved authentication template |
+| **Any sign-in on a server** | The company's own WhatsApp Business Platform number, a permanent access token and an approved authentication template |
 | Google | OAuth client ID and secret, then Google's verification |
 | Email | SMTP account and DNS records |
 | Outlook mailboxes | A Microsoft app registration |
@@ -66,7 +66,7 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 - Showing Google ratings on a card (needs a Google Places key)
 - WhatsApp campaigns to many people, message sequences and flows
 - Checkout and payments
-- Inviting a teammate by mobile number. Invitations go to an email address, and the invited person makes an account with it.
+- Sending invitations by itself. The person who invites sends the link, for example with the WhatsApp button.
 - Signing in with numbers from outside India
 - Two-step sign-in (only prepared in the data model)
 - Collecting email bounces that arrive later
@@ -78,7 +78,9 @@ Steps for each are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Do not reuse
 ## Decisions made on the way
 
 - The product is called AITIGER. `APP_NAME` changes the name in the app. Internal names (database, containers, folders, webhook headers) still say `cardloop`, so that running copies and connected services keep working.
-- Mobile sign-in stays hidden until a super admin has connected and tested the company number. Email and password always keep working, so nobody is locked out before that.
+- A mobile number with a code on WhatsApp is the only way to sign in. Email sign-in and sign-up were removed. The old email and password columns stay in the database unused, so an earlier version can still run.
+- The company number is replaced only after its successor has passed a test, and cannot be removed on a server, so nobody is locked out by a change of settings.
+- Someone who cannot get a code gets a one-time link made on the server.
 - Codes have six digits. The fixed test code works only when the app's address is localhost.
 - PostgreSQL holds the truth and Redis only the queue, so losing Redis loses no work.
 - A message whose result is unknown is never sent again without a person's decision.

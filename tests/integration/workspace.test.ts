@@ -4,13 +4,18 @@ import { cardForm, Person, signUp, until } from "../support/client";
 const contact = (name: string, x: object = {}) => ({ name, ...x });
 
 describe("accounts and roles", () => {
-  it("signs in, refuses wrong passwords and signs out", async () => {
+  it("signs in and out, and has no way in with an email or password", async () => {
     const p = await signUp("Alpha");
-    const q = new Person("x", p.email);
-    expect((await q.call("POST", "auth/signin", { email: p.email, password: "wrong-password" })).status).toBe(401);
-    await q.ok("POST", "auth/signin", { email: p.email, password: "a-long-password" });
+    const q = new Person("x", p.phone);
+    await q.enter();
     expect((await q.ok("GET", "me")).organisation.name).toBe("Alpha");
-    expect((await q.ok("GET", "audit")).data.map((a: { action: string }) => a.action)).toEqual(expect.arrayContaining(["auth.sign_in", "auth.sign_in_failed"]));
+    expect((await q.ok("GET", "audit")).data.map((a: { action: string }) => a.action)).toContain("auth.sign_in");
+    for (const path of ["auth/signin", "auth/signup", "auth/forgot", "auth/reset", "me/password"]) expect((await q.call("POST", path, { email: "a@example.com", password: "a-long-password", name: "A" })).status, path).toBe(404);
+    for (const path of ["/signin", "/signin?by=email"]) {
+      const { html } = await new Person().page(path);
+      expect(html).toContain("Mobile number");
+      expect(html).not.toMatch(/type="(email|password)"/);
+    }
     await q.ok("POST", "auth/signout");
     expect((await q.call("GET", "me")).status).toBe(401);
     expect((await q.page("/")).res.headers.get("location")).toContain("/signin");
@@ -19,21 +24,25 @@ describe("accounts and roles", () => {
     const p = await signUp();
     expect((await p.raw("POST", "/api/v1/contacts", { name: "x" }, { origin: "https://evil.example" })).status).toBe(403);
   });
-  it("invites a teammate once, with that role, for that address only", async () => {
+  it("invites a teammate once, with that role, for that number only", async () => {
     const owner = await signUp("Beta");
-    const mail = new Person().email;
-    const { link } = await owner.ok("POST", "team/invitations", { email: mail, role: "VIEWER" });
+    const viewer = new Person("Viewer");
+    const { link, share } = await owner.ok("POST", "team/invitations", { phone: viewer.phone, role: "VIEWER" });
+    expect(share).toContain(`https://wa.me/91${viewer.phone}?text=`);
     const token = new URL(link).searchParams.get("token")!;
     const wrong = await signUp();
-    expect((await wrong.call("POST", "auth/accept-invite", { token })).status).toBeGreaterThanOrEqual(400);
-    const viewer = new Person("Viewer", mail);
-    await viewer.ok("POST", "auth/signup", { name: "Viewer", email: mail, password: "a-long-password", timezone: "UTC", inviteToken: token });
+    expect((await wrong.call("POST", "auth/accept-invite", { token })).status).toBe(403);
+    expect((await new Person().page(`/invite?token=${token}`)).html).toContain("Join Beta");
+    const stranger = new Person();
+    const { ticket } = await stranger.enter();
+    expect((await stranger.call("POST", "auth/code/signup", { ticket, name: "B", inviteToken: token })).status).toBe(403);
+    await viewer.join({ inviteToken: token });
     expect(await viewer.ok("GET", "me")).toMatchObject({ role: "VIEWER", organisation: { name: "Beta" } });
     expect((await viewer.call("POST", "contacts", contact("Nope"))).status).toBe(403);
     expect((await viewer.call("GET", "contacts/export")).status).toBe(403);
     expect((await viewer.call("GET", "audit")).status).toBe(403);
-    expect((await new Person().call("POST", "auth/signup", { name: "B", email: mail, password: "a-long-password", inviteToken: token })).status).toBeGreaterThanOrEqual(400);
-    const m = (await owner.ok("GET", "team")).data.find((x: { user: { email: string } }) => x.user.email === mail);
+    expect((await stranger.call("POST", "auth/code/signup", { ticket, name: "B", inviteToken: token })).status).toBe(400);
+    const m = (await owner.ok("GET", "team")).data.find((x: { user: { phone: string } }) => x.user.phone === `+91${viewer.phone}`);
     await owner.ok("PATCH", `team/${m.id}`, { status: "DEACTIVATED" });
     expect((await viewer.call("GET", "contacts")).status).toBe(401);
   });
@@ -41,7 +50,7 @@ describe("accounts and roles", () => {
     const p = await signUp("Gamma");
     const me = (await p.ok("GET", "team")).data[0];
     expect((await p.call("PATCH", `team/${me.id}`, { role: "MEMBER" })).status).toBe(409);
-    expect((await p.call("POST", "me/delete", { password: "a-long-password" })).status).toBe(409);
+    expect((await p.call("POST", "me/delete")).status).toBe(409);
   });
 });
 

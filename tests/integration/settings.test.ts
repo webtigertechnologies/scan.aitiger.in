@@ -210,7 +210,7 @@ describe("the digital card's visitors", () => {
 describe("support and AI", () => {
   it("reaches a super admin and brings the answer back, and nobody else sees it", async () => {
     const [p, admin, other] = [await signUp("Help Co"), await signUp("Support HQ"), await signUp("Nosy Co")];
-    execFileSync("node", ["dist/admin-grant.js", admin.email], { stdio: "pipe" });
+    execFileSync("node", ["dist/admin-grant.js", admin.phone], { stdio: "pipe" });
     await p.ok("POST", "support", { body: "How do I add a teammate?" });
     const list = (await admin.page("/admin/support")).html;
     expect(list).toContain("How do I add a teammate?");
@@ -221,7 +221,7 @@ describe("support and AI", () => {
     expect((await p.page("/")).html).toContain("Support answered you");
     expect((await p.page("/settings/support")).html).toContain("Open Team and press Invite.");
     expect((await other.page("/settings/support")).html).not.toContain("teammate");
-    execFileSync("node", ["dist/admin-grant.js", admin.email, "--revoke"], { stdio: "pipe" });
+    execFileSync("node", ["dist/admin-grant.js", admin.phone, "--revoke"], { stdio: "pipe" });
   });
   it("lets administrators stop AI sharing", async () => {
     const p = await signUp("Private Co");

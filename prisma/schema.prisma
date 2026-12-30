@@ -24,12 +24,12 @@ enum MembershipStatus {
 
 model User {
   id              String    @id @default(cuid(2))
-  /// Null for people who signed up with a mobile number. Every account has an email or a phone.
+  /// Only accounts from before mobile sign-in have one. It is for messages, not for signing in.
   email           String?   @unique
   /// E.164, proven with a code. Signs the person in.
   phone           String?   @unique
   name            String
-  /// Null when the person signs in with codes only.
+  /// From before mobile sign-in. Nothing reads it any more.
   passwordHash    String?
   timezone        String    @default("Asia/Kolkata")
   locale          String    @default("en-IN")
@@ -46,6 +46,7 @@ model User {
   sessions      Session[]
   memberships   Membership[]
   resetTokens   PasswordResetToken[]
+  loginLinks    LoginLink[]
   notifications Notification[]
   phoneLinks    MemberPhoneLink[]
 }
@@ -102,9 +103,20 @@ model LoginCode {
   @@index([expiresAt])
 }
 
-/// The company's own WhatsApp number that sends sign-in codes. At most one row. Not a customer's connection.
+/// Made only with a command on the server, for someone who cannot get a code. Works once.
+model LoginLink {
+  id        String    @id @default(cuid(2))
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The company's own WhatsApp number for sign-in codes. "company" is in use. "draft" waits for its test. Not a customer's connection.
 model LoginSender {
-  id               String    @id @default("company")
+  id               String    @id
   wabaId           String
   phoneNumberId    String
   displayNumber    String?
@@ -115,7 +127,6 @@ model LoginSender {
   templateLanguage String
   /// A code sent with exactly these settings arrived and was typed in.
   testedAt         DateTime?
-  enabled          Boolean   @default(false)
   /// Meta's answer to the last code that could not be sent.
   lastError        String?
   lastErrorAt      DateTime?
@@ -214,7 +225,10 @@ model Membership {
 model Invitation {
   id             String       @id @default(cuid(2))
   organisationId String
-  email          String
+  /// Only invitations from before mobile sign-in have an email.
+  email          String?
+  /// E.164. Only the person with this number can join.
+  phone          String?
   role           Role         @default(MEMBER)
   tokenHash      String       @unique
   invitedById    String
@@ -225,6 +239,7 @@ model Invitation {
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
 
   @@index([organisationId, email])
+  @@index([organisationId, phone])
 }
 
 model AuditLog {

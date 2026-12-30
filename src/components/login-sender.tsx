@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
-import { tenDigits } from "@/lib/mobile";
+import { numberProblem } from "@/lib/mobile";
 import { ActionForm, call, formJson, messageOf } from "./client";
 import { CodeStep, MobileField } from "./mobile";
 import { Field } from "./ui";
@@ -51,18 +51,20 @@ export function SenderForm({ wabaId }: { wabaId?: string }) {
 export function SenderTest() {
   const router = useRouter();
   const [phone, setPhone] = useState("");
+  const [checked, setChecked] = useState(false);
   const [sent, setSent] = useState<{ id: string } | null>(null);
   const [s, set] = useState<{ busy?: boolean; error?: string }>({});
   const send = () => call<{ id: string }>("POST", "platform/login-sender/test", { phone });
   if (sent) return <CodeStep phone={phone} first={sent} send={send} onBack={() => setSent(null)} submit="Confirm" check={async (id, code) => { await call("POST", "platform/login-sender/test/verify", { id, code }); setSent(null); router.refresh(); }} />;
   return (
-    <form className="stack" onSubmit={async (e) => {
+    <form className="stack" noValidate onSubmit={async (e) => {
       e.preventDefault();
-      if (!tenDigits(phone)) return set({ error: "Enter a 10-digit Indian mobile number." });
+      setChecked(true);
+      if (s.busy || numberProblem(phone)) return;
       set({ busy: true });
       try { setSent(await send()); set({}); } catch (x) { set({ error: messageOf(x) }); }
     }}>
-      <MobileField label="Your own mobile number" value={phone} onChange={setPhone} />
+      <MobileField label="Your own mobile number" value={phone} onChange={(v) => { setPhone(v); setChecked(false); }} check={checked} />
       {s.error && <p className="note bad" role="alert">{s.error}</p>}
       <div><button className="btn primary" disabled={s.busy}>{s.busy ? "Sending…" : "Send a test code"}</button></div>
     </form>

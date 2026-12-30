@@ -2,15 +2,16 @@ import { z } from "zod";
 import { audit } from "../../audit";
 import { db } from "../../db";
 import { createOrg, invite, revokeInvite, updateMember } from "../../services/accounts";
+import { mobile } from "./auth";
 import { api, pageOf, paging } from "../router";
 
 const role = z.enum(["OWNER", "ADMIN", "MANAGER", "MEMBER", "VIEWER"]);
 
 api.get("team", {}, async ({ ctx }) => {
-  const rows = await db.membership.findMany({ where: { organisationId: ctx.orgId }, include: { user: { select: { id: true, name: true, email: true } } }, orderBy: { createdAt: "asc" } });
+  const rows = await db.membership.findMany({ where: { organisationId: ctx.orgId }, include: { user: { select: { id: true, name: true, email: true, phone: true } } }, orderBy: { createdAt: "asc" } });
   return { data: rows.map((m) => ({ id: m.id, role: m.role, status: m.status, user: m.user })) };
 });
-api.post("team/invitations", { role: "ADMIN", body: z.object({ email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")), role }) }, ({ ctx, body }) => invite(ctx, body.email, body.role));
+api.post("team/invitations", { role: "ADMIN", body: z.object({ phone: mobile, role }) }, ({ ctx, body }) => invite(ctx, body.phone, body.role));
 api.del("team/invitations/:id", { role: "ADMIN" }, ({ ctx, params }) => revokeInvite(ctx, params.id!));
 api.patch("team/:id", { role: "ADMIN", body: z.object({ role: role.optional(), status: z.enum(["ACTIVE", "DEACTIVATED"]).optional() }) }, ({ ctx, params, body }) => updateMember(ctx, params.id!, body));
 

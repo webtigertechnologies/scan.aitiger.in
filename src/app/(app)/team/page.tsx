@@ -2,7 +2,7 @@ import { ActionButton } from "@/components/client";
 import { InviteForm, RoleSelect } from "@/components/admin";
 import { Badge, Card, Head, words } from "@/components/ui";
 import { db } from "@/server/db";
-import { loginName } from "@/lib/mobile";
+import { loginName, prettyMobile } from "@/lib/mobile";
 import { pageCtx } from "@/server/page";
 
 export const metadata = { title: "Team" };
@@ -19,15 +19,15 @@ export default async function Page() {
     <>
       <Head title="Team" sub={c.org.name} />
       <div className="card flush scroll"><table className="cards">
-        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th><span className="sr">Actions</span></th></tr></thead>
+        <thead><tr><th>Name</th><th>Signs in with</th><th>Role</th><th>Access</th><th><span className="sr">Actions</span></th></tr></thead>
         <tbody>{members.map((m) => {
           const me = m.userId === c.userId;
           const mayEdit = admin && !me && (c.role === "OWNER" || (m.role !== "OWNER" && m.role !== "ADMIN"));
-          return <tr key={m.id}><td className="strong">{m.user.name}{me && <span className="soft"> (you)</span>}</td><td>{m.user.deletedAt ? "" : loginName(m.user)}</td><td>{mayEdit && m.status === "ACTIVE" ? <RoleSelect id={m.id} role={m.role} roles={roles} /> : words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td><td>{mayEdit && (m.status === "ACTIVE" ? <ActionButton className="btn sm danger" to={`team/${m.id}`} method="PATCH" body={{ status: "DEACTIVATED" }} confirm="They are signed out of this workspace at once. Continue?">Turn off access</ActionButton> : <ActionButton to={`team/${m.id}`} method="PATCH" body={{ status: "ACTIVE" }}>Turn on access</ActionButton>)}</td></tr>;
+          return <tr key={m.id}><td className="strong">{m.user.name}{me && <span className="soft"> (you)</span>}</td><td>{m.user.deletedAt ? "" : m.user.phone ? prettyMobile(m.user.phone) : loginName(m.user)}</td><td>{mayEdit && m.status === "ACTIVE" ? <RoleSelect id={m.id} role={m.role} roles={roles} /> : words(m.role)}</td><td><Badge s={m.status === "ACTIVE" ? "ACTIVE" : "OFF"} label={m.status === "ACTIVE" ? "Active" : "Turned off"} /></td><td>{mayEdit && (m.status === "ACTIVE" ? <ActionButton className="btn sm danger" to={`team/${m.id}`} method="PATCH" body={{ status: "DEACTIVATED" }} confirm="They are signed out of this workspace at once. Continue?">Turn off access</ActionButton> : <ActionButton to={`team/${m.id}`} method="PATCH" body={{ status: "ACTIVE" }}>Turn on access</ActionButton>)}</td></tr>;
         })}</tbody>
       </table></div>
       <div className="half">
-        {admin && <Card title="Invite a teammate"><InviteForm roles={roles.filter((r) => r !== "OWNER")} />{invites.length > 0 && <><h3>Waiting for an answer</h3><ul className="plain stack">{invites.map((i) => <li key={i.id} className="row between"><span>{i.email}<span className="small soft">, {words(i.role).toLowerCase()}, until {c.day(i.expiresAt)}</span></span><ActionButton to={`team/invitations/${i.id}`} method="DELETE" confirm="Cancel this invitation?">Cancel</ActionButton></li>)}</ul></>}</Card>}
+        {admin && <Card title="Invite a teammate"><InviteForm roles={roles.filter((r) => r !== "OWNER")} />{invites.length > 0 && <><h3>Waiting for an answer</h3><ul className="plain stack">{invites.map((i) => <li key={i.id} className="row between"><span>{loginName(i)}<span className="small soft">, {words(i.role).toLowerCase()}, until {c.day(i.expiresAt)}</span></span><ActionButton to={`team/invitations/${i.id}`} method="DELETE" confirm="Cancel this invitation?">Cancel</ActionButton></li>)}</ul></>}</Card>}
         <Card title="What each role can do"><dl className="facts">{ROLES.map(([r, d]) => <div key={r} style={{ display: "contents" }}><dt>{words(r)}</dt><dd>{d}</dd></div>)}</dl></Card>
       </div>
     </>

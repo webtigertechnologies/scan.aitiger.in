@@ -4,7 +4,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   // Native or worker-thread packages must be loaded from node_modules.
-  serverExternalPackages: ["@node-rs/argon2", "sharp", "tesseract.js", "@tesseract.js-data/eng", "pino", "bullmq", "ioredis", "pg", "nodemailer"],
+  serverExternalPackages: ["sharp", "tesseract.js", "@tesseract.js-data/eng", "pino", "bullmq", "ioredis", "pg", "nodemailer"],
   async headers() {
     return [
       {

@@ -15,7 +15,7 @@ export default async function Shell({ children }: { children: React.ReactNode })
       <Side>
         <Link href="/admin" className="logo"><Logo />{env().APP_NAME}</Link>
         <Nav groups={[
-          { title: "Super admin", items: [{ href: "/admin", label: "Overview", exact: true }, { href: "/admin/workspaces", label: "Workspaces" }, { href: "/admin/people", label: "People" }, { href: "/admin/plans", label: "Plans" }, { href: "/admin/sign-in", label: "Mobile sign-in" }, { href: "/admin/support", label: "Support", count: help }, { href: "/admin/log", label: "Admin log" }] },
+          { title: "Super admin", items: [{ href: "/admin", label: "Overview", exact: true }, { href: "/admin/workspaces", label: "Workspaces" }, { href: "/admin/people", label: "People" }, { href: "/admin/plans", label: "Plans" }, { href: "/admin/sign-in", label: "Sign-in codes" }, { href: "/admin/support", label: "Support", count: help }, { href: "/admin/log", label: "Admin log" }] },
           { title: "Your own work", items: [{ href: "/", label: "Back to my workspace" }] },
         ]} />
       </Side>

@@ -2,7 +2,7 @@ import { ActionForm } from "./client";
 import { Check, Empty, Field, words } from "./ui";
 
 type LogRow = { id: string; createdAt: Date; actor: string; action: string; label: string; detail: unknown };
-const ACTION: Record<string, string> = { "workspace.suspended": "Suspended", "workspace.reactivated": "Reactivated", "workspace.plan_changed": "Changed the plan of", "person.signed_out": "Signed out", "person.reset_sent": "Sent a password reset to", "plan.created": "Created plan", "plan.updated": "Changed plan", "plan.deleted": "Deleted plan", "login_sender.saved": "Saved the sign-in number", "login_sender.tested": "Tested the sign-in number with", "login_sender.on": "Turned on mobile sign-in from", "login_sender.off": "Turned off mobile sign-in from", "login_sender.removed": "Removed the sign-in number", "admin.granted": "Made a server administrator:", "admin.revoked": "Removed as server administrator:" };
+const ACTION: Record<string, string> = { "workspace.suspended": "Suspended", "workspace.reactivated": "Reactivated", "workspace.plan_changed": "Changed the plan of", "person.signed_out": "Signed out", "plan.created": "Created plan", "plan.updated": "Changed plan", "plan.deleted": "Deleted plan", "login_sender.saved": "Saved the sign-in number", "login_sender.tested": "Tested the sign-in number with", "login_sender.on": "Now sending sign-in codes from", "person.link_made": "Made a sign-in link for", "login_sender.removed": "Removed the sign-in number", "admin.granted": "Made a server administrator:", "admin.revoked": "Removed as server administrator:" };
 const more = (r: LogRow) => {
   const d = (r.detail ?? {}) as Record<string, unknown>;
   if (r.action === "workspace.suspended") return String(d.reason);

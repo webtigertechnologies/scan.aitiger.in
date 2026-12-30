@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { ActionButton, Modal, Nav, type NavItem, SelectNav, Side } from "@/components/client";
+import { AddMobileNote } from "@/components/mobile";
 import { Logo } from "@/components/ui";
 import { MODULES, type ModuleKey } from "@/lib/modules";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { pageCtx } from "@/server/page";
+import { codeMode } from "@/server/services/login-codes";
 import { supportWaiting } from "@/server/services/support";
 
 export default async function Shell({ children }: { children: React.ReactNode }) {
   const c = await pageCtx();
   const o = { organisationId: c.orgId };
+  const mode = c.user.phone ? null : await codeMode();
   const [help, review, unread, overdue, notes, orgs, org] = await Promise.all([
     c.user.isPlatformAdmin ? supportWaiting() : 0,
     db.cardScan.count({ where: { ...o, status: { in: ["NEEDS_REVIEW", "FAILED"] } } }),
@@ -53,6 +56,7 @@ export default async function Shell({ children }: { children: React.ReactNode })
           <ActionButton to="auth/signout" next="/signin">Sign out</ActionButton>
         </header>
         {env().TEST_PROVIDER_BASE_URL && <p className="note bad" role="alert" style={{ borderRadius: 0 }}>Test mode: calls to outside services go to a local stand-in, so nothing here reaches real people. Remove TEST_PROVIDER_BASE_URL to use the real services.</p>}
+        {!c.user.phone && mode !== "off" && <AddMobileNote />}
         {org.deletionRequestedAt && <p className="note bad" style={{ borderRadius: 0 }}>This workspace will be deleted for good on {c.day(new Date(org.deletionRequestedAt.getTime() + 7 * 86400_000))}. An owner can cancel this in <Link href="/settings/privacy">Settings</Link>.</p>}
         <main id="main" className="main">{children}</main>
       </div>

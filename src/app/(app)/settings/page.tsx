@@ -75,7 +75,7 @@ export default async function Page({ searchParams }: PageProps<"/settings">) {
           </Group>
           <Group title="Support">
             <Row icon="chat" title="Chat with support" sub="Ask the people who run this app" href="/settings/support" status={answers > 0 && <span className="count">{answers}</span>} />
-            <Row icon="lock" title="Privacy and security" sub="Password, devices, how long data is kept, export and deletion" href="/settings/privacy" />
+            <Row icon="lock" title="Privacy and security" sub="Signing in, devices, how long data is kept, export and deletion" href="/settings/privacy" />
             <Row icon="spark" title="AI data sharing" sub="Whether photos and recordings may go to outside AI services" href="/settings/ai" status={<Badge s={c.org.aiAllowed ? "ACTIVE" : "OFF"} label={c.org.aiAllowed ? "Allowed" : "Not allowed"} />} />
             <Row icon="gauge" title="Fair use" sub="Your plan, what you have used and what counts as a scan" href="/settings/fair-usage" />
           </Group>
