@@ -145,6 +145,9 @@ export function startMock(port: number) {
     if (edge === "messages") {
       if (body?.status === "read") return { body: { success: true } };
       if (body?.messaging_product !== "whatsapp" || (!body.to && !body.recipient)) return err(400, 100, "Missing recipient");
+      const pressable = body.interactive as { body: { text: string }; action: { buttons: { reply: { id: string; title: string } }[] } } | undefined;
+      if (pressable && (pressable.body.text.length > 1024 || pressable.action.buttons.some((b) => b.reply.title.length > 20 || b.reply.id.length > 256))) return err(400, 100, "Interactive message is too long");
+      if (body.type === "contacts" && !(body.contacts as { name?: { formatted_name?: string; first_name?: string } }[]).every((c) => c.name?.formatted_name && c.name.first_name)) return err(400, 131009, "Contact name is missing");
       if (body.type === "template") {
         const t = body.template as { name: string; language: { code: string }; components: { type: string; parameters: unknown[]; index?: string }[] };
         const real = own(waba).find((x) => x.name === t.name && x.language === t.language.code && x.status === "APPROVED");

@@ -27,7 +27,7 @@ const PIN = /\b[1-9]\d{2}\s?\d{3}\b/;
 const NOT_A_NAME = /\b(we|our|your|the|and|of|for|with|in|all|quality|trust|trusted|service|design|designing|printing|digital|web|website|mobile|phone|email|office|address|contact|branch|since|best|new|your|home|authori[sz]ed|dealer|dealers|supplier|suppliers|manufacturers?|exporters?|importers?|wholesale|retail|products?|india|head|works?|development|visit|call|follow|scan|tax|gst|iso|certified|registered)\b/i;
 const COUNTRIES = ["India", "United Arab Emirates", "UAE", "Singapore", "United Kingdom", "UK", "United States", "USA", "Canada", "Australia", "Germany", "France"];
 
-const clean = (s: string) => s.replace(/[|_~*•·]+/g, " ").replace(/^(?:e-?mail|mail|web(?:site)?|mob(?:ile)?|tel(?:ephone)?|phone|ph|cell|add(?:ress)?|designation|name|[emtwpao])\s*(?:no\.?\s*)?[:.]\s*/i, "").replace(/\s+/g, " ").trim();
+const clean = (s: string) => s.replace(/[|_~*•·®™©℠]+/g, " ").replace(/^(?:e-?mail|mail|web(?:site)?|mob(?:ile)?|tel(?:ephone)?|phone|ph|cell|add(?:ress)?|designation|name|[emtwpao])\s*(?:no\.?\s*)?[:.]\s*/i, "").replace(/\s+/g, " ").trim();
 const words = (s: string, list: string[]) => [...list].sort((a, b) => b.length - a.length).find((w) => new RegExp(`\\b${w}\\b`, "i").test(s));
 
 /**
@@ -111,7 +111,9 @@ export function parseCard(lines: Line[]): Extraction {
   for (const l of free()) {
     const byDomain = domain.length > 3 && !/gmail|yahoo|outlook|hotmail|rediff/.test(domain) && (fold(l.text).startsWith(fold(domain)) || fold(domain).startsWith(fold(l.text))) && fold(l.text).length > 3;
     if ((COMPANY.test(l.text) || byDomain) && !(TITLE.test(l.text) && !byDomain && !LEGAL.test(l.text))) {
-      set("company", l.text, l, byDomain || LEGAL.test(l.text) ? 1 : 0.92);
+      // A small sign such as ® beside a name lowers the reader's confidence. The same name in the email address settles it.
+      const sure = byDomain && fold(l.text) === fold(domain) ? { ...l, confidence: Math.max(l.confidence, 0.9) } : l;
+      set("company", l.text, sure, byDomain || LEGAL.test(l.text) ? 1 : 0.92);
       taken.add(l);
     }
   }

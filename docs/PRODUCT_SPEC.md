@@ -43,7 +43,7 @@ A teammate links their phone once in **Settings** by sending the code shown ther
 
 | Send | Result |
 | --- | --- |
-| A card photo, with or without a caption | Reads it and asks to save, add the back or discard |
+| A card photo, with or without a caption | Reads it and asks to save, add the back or discard. Once saved, **Save to phone** sends a contact card that the phone can save |
 | `note Wants a demo` | Adds a note to the last contact |
 | `#expo2026 #hot` | Tags the last contact |
 | `remind me to call Priya on Friday at 4 pm` | Creates a follow-up |

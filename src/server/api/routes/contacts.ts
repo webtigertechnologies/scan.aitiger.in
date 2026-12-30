@@ -1,16 +1,14 @@
 import { z } from "zod";
-import { nameFor } from "@/lib/prefs";
 import { vcard } from "@/lib/vcard";
 import { activity, audit } from "../../audit";
 import { hasRole } from "@/server/auth/roles";
 import { db } from "../../db";
 import { AppError, badRequest, forbidden, notFound } from "../../errors";
 import { ask } from "../../services/ask";
-import { addNote, addTags, bulk, createContact, eraseContact, findDuplicates, getContact, listContacts, mergeContacts, recordConsent, setArchived, updateContact, mobileIn, phonesIn } from "../../services/contacts";
+import { addNote, addTags, bulk, createContact, eraseContact, findDuplicates, getContact, listContacts, mergeContacts, recordConsent, setArchived, updateContact, cardOf } from "../../services/contacts";
 import { exportCsv, IMPORT_FIELDS, previewImport, runImport } from "../../services/csv";
 import { sendContactEmail } from "../../services/email";
 import { getFile, readFileData, readUpload, removeFiles, saveFile } from "../../services/files";
-import { prefsOf } from "../../services/prefs";
 import { contactFilters, contactInput, contactPatch } from "../../services/schemas";
 import { api, pageOf, paging } from "../router";
 
@@ -81,9 +79,7 @@ api.post("contacts/:id/email", { limit: 20, body: z.object({ to: z.email(), subj
 
 api.get("contacts/:id/vcard", {}, async ({ ctx, params }) => {
   const c = await getContact(ctx.orgId, params.id!);
-  const of = (k: string) => c.methods.filter((m) => m.kind === k).map((m) => m.normalized);
-  const name = nameFor((await prefsOf(ctx.orgId, ctx.userId)).nameFormat, c);
-  return download(vcard({ ...c, name, mobile: mobileIn(c.methods)?.normalized ?? null, phones: phonesIn(c.methods).map((m) => m.normalized), emails: of("EMAIL"), address: c.addresses[0] }), "text/vcard; charset=utf-8", `${c.name}.vcf`);
+  return download(vcard(await cardOf(ctx.orgId, ctx.userId, c)), "text/vcard; charset=utf-8", `${c.name}.vcf`);
 });
 
 api.post("contacts/:id/attachments", { rawBody: true }, async ({ ctx, params, req }) => {

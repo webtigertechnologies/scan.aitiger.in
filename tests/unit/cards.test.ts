@@ -89,3 +89,10 @@ it("asks to check a mobile number with a missing digit", () => {
   expect(e.phones[0]!.confidence).toBeLessThan(0.75);
   expect(e.issues).toEqual(["No Indian mobile number was found.", 'Check this one: "+91 98200 1111".']);
 });
+
+it("is not put off by a trade mark sign beside a company that the email address confirms", () => {
+  const e = parseCard(lines("front", ["Asha Rao", 50], ["TIGERWORKS®", 34, 0.6], ["Director"], ["98200 11111"], ["asha@tigerworks.example"]));
+  expect(e.fields.company?.value).toBe("TIGERWORKS");
+  expect(e.issues).toEqual([]);
+  expect(parseCard(lines("front", ["Asha Rao", 50], ["TIGERW0RKS Pvt Ltd", 34, 0.6], ["asha@tigerworks.example"])).issues.join()).toContain("Company is uncertain");
+});
