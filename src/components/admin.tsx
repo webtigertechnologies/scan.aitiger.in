@@ -2,16 +2,19 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ActionForm, call, Copy, messageOf } from "./client";
+import { MobileField } from "./mobile";
+import { GoogleMark } from "./brand";
 import { Field } from "./ui";
 
 export function InviteForm({ roles }: { roles: string[] }) {
-  const [r, setR] = useState<{ link: string; emailed: boolean } | null>(null);
+  const [r, setR] = useState<{ link: string; share: string } | null>(null);
+  const [phone, setPhone] = useState("");
   return (
     <div className="stack">
-      <ActionForm to="team/invitations" submit="Create invitation" reset onDone={(x) => setR(x as typeof r)}>
-        <div className="fields"><Field label="Email"><input name="email" type="email" required /></Field><Field label="Role"><select name="role" defaultValue="MEMBER">{roles.map((x) => <option key={x} value={x}>{x[0] + x.slice(1).toLowerCase()}</option>)}</select></Field></div>
+      <ActionForm to="team/invitations" submit="Create invitation" extra={{ phone }} onDone={(x) => { setR(x as typeof r); setPhone(""); }}>
+        <div className="fields"><MobileField value={phone} onChange={setPhone} /><Field label="Role"><select name="role" defaultValue="MEMBER">{roles.map((x) => <option key={x} value={x}>{x[0] + x.slice(1).toLowerCase()}</option>)}</select></Field></div>
       </ActionForm>
-      {r && <div className="note stack-s"><span>{r.emailed ? "The invitation was queued for email. You can also share this link:" : "Email is not set up on this server, so share this link yourself:"}</span><code>{r.link}</code><span><Copy text={r.link} label="Copy link" /></span><span className="small">It works once, for 7 days, and only for that email address. It is not shown again.</span></div>}
+      {r && <div className="note stack-s"><span>Send this link to your teammate:</span><code>{r.link}</code><span className="row"><a className="btn sm" href={r.share} target="_blank" rel="noreferrer">Send on WhatsApp</a><Copy text={r.link} label="Copy link" /></span><span className="small">It works once, for 7 days, and only with that mobile number. It is not shown again.</span></div>}
     </div>
   );
 }
@@ -22,14 +25,14 @@ export function RoleSelect({ id, role, roles }: { id: string; role: string; role
 }
 export function GoogleConnect({ provider, label }: { provider: string; label: string }) {
   const [error, setError] = useState("");
-  return <span className="row"><button type="button" className="btn primary sm" onClick={() => call<{ url: string }>("POST", `integrations/google/${provider}/connect`).then((r) => location.assign(r.url), (e) => setError(messageOf(e)))}>{label}</button>{error && <span className="small" role="alert">{error}</span>}</span>;
+  return <span className="row"><button type="button" className="btn brand" onClick={() => call<{ url: string }>("POST", `integrations/google/${provider}/connect`).then((r) => location.assign(r.url), (e) => setError(messageOf(e)))}><GoogleMark />{label}</button>{error && <span className="small" role="alert">{error}</span>}</span>;
 }
 export function WebhookForm({ events }: { events: readonly string[] }) {
   const [secret, setSecret] = useState("");
   if (secret) return <div className="note good stack-s"><span>Added. Copy the signing secret now, because it is not shown again.</span><code>{secret}</code><span><Copy text={secret} /></span></div>;
   return (
     <ActionForm to="webhook-endpoints" submit="Add endpoint" onDone={(r) => setSecret(String(r.secret))}>
-      <Field label="Address" hint="Must be a public https:// address."><input name="url" type="url" required placeholder="https://example.com/hooks/cardloop" /></Field>
+      <Field label="Address" hint="Must be a public https:// address."><input name="url" type="url" required placeholder="https://example.com/hooks/aitiger" /></Field>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack-s"><legend className="strong small">Send when</legend>{events.map((e) => <label key={e} className="check"><input type="checkbox" name="events[]" value={e} defaultChecked />{e}</label>)}</fieldset>
     </ActionForm>
   );

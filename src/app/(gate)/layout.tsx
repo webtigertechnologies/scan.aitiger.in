@@ -4,7 +4,7 @@ export default function Gate({ children }: { children: React.ReactNode }) {
   return (
     <div className="gate">
       <div className="pitch">
-        <span className="logo" style={{ padding: 0 }}><Logo />{process.env.APP_NAME || "Cardloop"}</span>
+        <span className="logo" style={{ padding: 0 }}><Logo />{process.env.APP_NAME || "AITIGER"}</span>
         <div className="stack-l">
           <h1>Meet people. Keep the thread.</h1>
           <p style={{ maxWidth: "44ch" }}>Send a card photo on WhatsApp or upload it here. Check the details, add what you talked about, and decide when to follow up.</p>

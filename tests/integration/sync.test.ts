@@ -15,7 +15,7 @@ describe("Google", () => {
     const q = await signUp("Other Co");
     const { url } = await q.ok("POST", "integrations/google/google_sheets/connect");
     const r = await p.raw("GET", `/api/v1/integrations/google/callback?code=s&state=${encodeURIComponent(new URL(url).searchParams.get("state")!)}`);
-    expect(r.headers.get("location")).toContain(`${APP}/integrations?error=`);
+    expect(r.headers.get("location")).toContain(`${APP}/settings/sheets?error=`);
     expect(await google(p, "google_sheets", "x")).toContain("error=");
   });
   it("keeps one sheet row per contact", async () => {
@@ -36,7 +36,7 @@ describe("Google", () => {
     await until("link", async () => (await p.page(`/contacts/${id}`)).html.includes("Synced to"));
     await mock.touchPeople();
     await p.ok("PATCH", `contacts/${id}`, { name: "Sync Person Two" });
-    const conflict = await until("conflict", async () => /integrations\/conflicts\/([a-z0-9]+)/.exec((await p.page("/integrations")).html)?.[1]);
+    const conflict = await until("conflict", async () => /integrations\/conflicts\/([a-z0-9]+)/.exec((await p.page("/settings/google-contacts")).html)?.[1]);
     expect((await person()).names[0].unstructuredName).toBe("Sync Person");
     await p.ok("POST", `integrations/conflicts/${conflict}`, { keep: "ours" });
     expect((await person()).names[0].unstructuredName).toBe("Sync Person Two");
@@ -47,14 +47,14 @@ describe("Google", () => {
     const t = await p.ok("POST", "tasks", { title: "Calendar call", dueAt: at });
     const ev = async () => (await mock.state()).events.find((e: { summary: string }) => e.summary.includes("Calendar call"));
     await until("event", async () => (await ev())?.start.dateTime === at);
-    await until("link saved", async () => (await p.page("/integrations")).html.includes("Last sync: ") && !(await p.page("/integrations")).html.includes("none yet"));
+    await until("link saved", async () => (await p.page("/settings/calendar")).html.includes("Last sync: ") && !(await p.page("/settings/calendar")).html.includes("none yet"));
     await p.ok("PATCH", `tasks/${t.id}`, { status: "CANCELLED" });
     await until("removed", async () => !(await ev()));
   });
   it("retries a failed sync and shows it", async () => {
     await mock.fail("sheets.googleapis.com", 1, 403, { error: { message: "No access to this sheet" } });
     await p.ok("POST", "contacts", { name: "Failed Row" });
-    const id = await until("failure", async () => /integrations\/sync-jobs\/([a-z0-9]+)/.exec((await p.page("/integrations")).html)?.[1]);
+    const id = await until("failure", async () => /integrations\/sync-jobs\/([a-z0-9]+)/.exec((await p.page("/settings/sheets")).html)?.[1]);
     await p.ok("POST", `integrations/sync-jobs/${id}/retry`);
     await until("row", async () => JSON.stringify((await mock.state()).sheets).includes("Failed Row"));
   });
@@ -65,6 +65,6 @@ describe("webhooks to a CRM", () => {
     for (const url of ["http://example.com/x", "https://127.0.0.1/x", "https://169.254.169.254/latest"]) expect((await p.call("POST", "webhook-endpoints", { url, events: ["contact.created"] })).status, url).toBe(400);
     const r = await p.ok("POST", "webhook-endpoints", { url: "https://hooks.example.com/x", events: ["contact.created"] });
     expect(r.secret).toMatch(/^whsec_/);
-    expect((await p.page("/integrations")).html).not.toContain(r.secret);
+    expect((await p.page("/settings/crm")).html).not.toContain(r.secret);
   });
 });

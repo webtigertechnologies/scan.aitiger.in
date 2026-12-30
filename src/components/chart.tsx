@@ -16,7 +16,7 @@ export function DayBars({ title, data }: { title: string; data: { label: string;
       <div className="row between"><h3>{title}</h3><span className="num strong">{total}</span></div>
       <div className="chart" onPointerLeave={() => setAt(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${title}: ${total} in total, at most ${max} in a day. The table below has every value.`}>
-          <line x1={0} x2={W} y1={H} y2={H} stroke="#c9d4d8" vectorEffect="non-scaling-stroke" />
+          <line x1={0} x2={W} y1={H} y2={H} stroke="var(--line)" vectorEffect="non-scaling-stroke" />
           {data.map((p, i) => {
             const h = (p.value / max) * (H - 26);
             const x = i * step + (step - bar) / 2;
@@ -24,7 +24,7 @@ export function DayBars({ title, data }: { title: string; data: { label: string;
             return (
               <g key={p.label} onPointerEnter={() => setAt(i)}>
                 <rect x={i * step} y={0} width={step} height={H} fill="transparent" />
-                {h > 0 && <path d={`M${x} ${H}V${H - h + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${H}z`} fill={at === i ? "#0a5a5c" : "#00868b"} />}
+                {h > 0 && <path d={`M${x} ${H}V${H - h + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${H}z`} fill={at === i ? "var(--brand)" : "var(--bar)"} />}
               </g>
             );
           })}

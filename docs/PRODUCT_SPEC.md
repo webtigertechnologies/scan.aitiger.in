@@ -26,13 +26,15 @@ Separate from these roles, a **server administrator** runs the service. They hav
 
 - **Today**: due and overdue follow-ups, new contacts, recent activity, and anything that needs attention.
 - **Card scans**: front and back photos, a confidence mark on each field with the side it came from, read again, correct, save, discard. One card per upload unless the workspace allows several.
-- **Contacts**: search, filters, sorting, bulk tag, assign, archive and export. Each contact has notes, files, follow-ups, a timeline, WhatsApp permission, merge, vCard and erase. CSV import has column mapping and a preview of duplicates.
+- **Contacts**: search, filters, sorting, bulk tag, assign, archive and export. Each contact has notes, files, follow-ups, a timeline, WhatsApp permission, merge, vCard and erase. Excel and CSV import has column mapping and a preview of duplicates.
 - **Search in plain words**, such as "hot leads I met at Food Expo". It turns the words into the ordinary filters and shows which it used. It only ever looks in the current workspace.
 - **Follow-ups**: list and calendar, owners, priorities, history, and sentences such as "remind me to call Priya next Tuesday at 3". An unclear time is asked about, never assumed.
 - **WhatsApp inbox**: threads with delivery and read state, assignment, labels, private notes, contact linking, resolve and reopen, replies, approved templates and files. A failed message shows Meta's reason and a **Send again** button.
 - **Templates and messaging**: Meta's own names, languages, statuses and reasons, preview, value mapping, sending a test to your own number, submitting new templates, automations, message log, opt-outs and email templates.
 - **My profile**: every person, in every role, has a digital card to build, with a live preview beside the form. It holds personal and business details, a photo or short video, contact and social links, custom buttons, products, a GST number, UPI and bank details, a Google reviews link and an inquiry form. The card is private until its owner chooses **Publish**. It then has a personal link (`/p/name`), a QR code, a contact file and a view count, and can also open at the person's own domain. An inquiry becomes a contact owned by that person, or a note if the phone or email is already known.
-- **Reports, Team, Integrations, Background jobs, Settings.**
+- **After a scan**: send a ready-made WhatsApp message (WhatsApp opens with the text, the person presses send), take a selfie with the person's frame, or let an email go out by itself from their own mailbox.
+- **Settings** holds everything that can be set up, in groups: Integrations (email, selfie frame, Google, file import, WhatsApp, CRM sync), My profile (card, visits, enquiries, asking visitors), Preferences (front and back, duplicates, event tag, names, translation, light or dark), Sharing (WhatsApp messages), Support (chat, privacy, AI data sharing, fair use), and Account and workspace.
+- **Reports and Team.**
 - **Optional modules, off until an admin turns them on**: meeting notes, nearby contacts, event directory, referrals.
 
 ## The WhatsApp assistant

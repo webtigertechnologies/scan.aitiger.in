@@ -1,4 +1,6 @@
-import { google, GoogleError, type GoogleProvider, isGoogleProvider, PROVIDERS } from "../adapters/google";
+import { emailOf, google, GoogleError, type GoogleProvider, isGoogleProvider, PROVIDERS } from "../adapters/google";
+import { type CrmConfig, type CrmKey, type CrmRecord, CRMS, isCrm } from "../adapters/crm";
+import { nameFor } from "@/lib/prefs";
 import { audit, type Actor } from "../audit";
 import type { Ctx } from "../auth/session";
 import { decrypt, encrypt, readState, sha256, signState } from "../crypto";
@@ -7,14 +9,18 @@ import { AppError, badRequest, notFound, PermanentError } from "../errors";
 import { enqueue } from "../queues";
 import { contactInclude, type FullContact } from "./contacts";
 import { queueSync } from "./events";
+import { revokeGoogle } from "./mailbox";
+import { prefsOf } from "./prefs";
 
 type Conn = Prisma.IntegrationConnectionGetPayload<object>;
 const secretCtx = (orgId: string, provider: string) => `oauth:${orgId}:${provider}`;
 
+export const providerName = (p: string) => (isGoogleProvider(p) ? PROVIDERS[p].name : isCrm(p) ? CRMS[p].name : p);
+
 export async function connection(orgId: string, provider: string) {
-  if (!isGoogleProvider(provider)) throw notFound("Integration");
+  if (!isGoogleProvider(provider) && !isCrm(provider)) throw notFound("Integration");
   const c = await db.integrationConnection.findUnique({ where: { organisationId_provider: { organisationId: orgId, provider } } });
-  if (!c || c.status === "DISCONNECTED") throw new AppError(409, "not_connected", `${PROVIDERS[provider].name} is not connected.`);
+  if (!c || c.status === "DISCONNECTED") throw new AppError(409, "not_connected", `${providerName(provider)} is not connected.`);
   return c;
 }
 
@@ -28,8 +34,7 @@ export async function finishGoogle(ctx: Ctx, code: string, state: string) {
   const t = await google.exchange(code);
   if (!t.scope.split(" ").includes(PROVIDERS[provider].scope)) throw badRequest(`${PROVIDERS[provider].name} access was not ticked on Google's screen. Start again and allow it.`);
   if (!t.refresh_token) throw badRequest("Google did not grant lasting access. Remove this app at myaccount.google.com/permissions and connect again.");
-  // The token came straight from Google over TLS, so its payload can be read without checking the signature.
-  const email = t.id_token ? (JSON.parse(Buffer.from(t.id_token.split(".")[1]!, "base64url").toString()) as { email?: string }).email : undefined;
+  const email = emailOf(t);
   const cx = secretCtx(ctx.orgId, provider);
   const old = await db.integrationConnection.findUnique({ where: { organisationId_provider: { organisationId: ctx.orgId, provider } } });
   const sameAccount = old?.accountEmail === email;
@@ -46,6 +51,7 @@ export async function finishGoogle(ctx: Ctx, code: string, state: string) {
 }
 
 async function accessToken(c: Conn): Promise<string> {
+  if (isCrm(c.provider)) return crmToken(c, c.provider);
   const cx = secretCtx(c.organisationId, c.provider);
   if (c.accessTokenEnc && c.tokenExpiresAt && c.tokenExpiresAt.getTime() > Date.now() + 60_000) return decrypt(c.accessTokenEnc, cx);
   try {
@@ -53,7 +59,8 @@ async function accessToken(c: Conn): Promise<string> {
     await db.integrationConnection.update({ where: { id: c.id }, data: { accessTokenEnc: encrypt(t.access_token, cx), tokenExpiresAt: new Date(Date.now() + t.expires_in * 1000) } });
     return t.access_token;
   } catch (e) {
-    if (e instanceof GoogleError && e.reason === "invalid_grant") {
+    // "unauthorized_client" means that an administrator has moved to another Google app since.
+    if (e instanceof GoogleError && ["invalid_grant", "unauthorized_client"].includes(e.reason ?? "")) {
       await db.integrationConnection.update({ where: { id: c.id }, data: { status: "ACTION_NEEDED", statusReason: "Google access expired or was removed. Reconnect to continue." } });
       throw new PermanentError("Google access expired or was removed.");
     }
@@ -61,13 +68,68 @@ async function accessToken(c: Conn): Promise<string> {
   }
 }
 
-export async function disconnectGoogle(a: Actor, provider: string) {
+// ───────── Other CRMs ─────────
+
+async function crmToken(c: Conn, provider: CrmKey): Promise<string> {
+  const cx = secretCtx(c.organisationId, provider);
+  if (c.accessTokenEnc && c.tokenExpiresAt && c.tokenExpiresAt.getTime() > Date.now() + 60_000) return decrypt(c.accessTokenEnc, cx);
+  try {
+    const t = await CRMS[provider].token(JSON.parse(decrypt(c.refreshTokenEnc!, cx)));
+    await db.integrationConnection.update({ where: { id: c.id }, data: { accessTokenEnc: encrypt(t.access, cx), tokenExpiresAt: new Date(Date.now() + t.seconds * 1000), config: { ...(c.config as object), base: t.base } } });
+    c.config = { ...(c.config as object), base: t.base };
+    return t.access;
+  } catch (e) {
+    if (e instanceof GoogleError && e.reason === "invalid_grant") {
+      await needsAttention(c, provider);
+      throw new PermanentError(`${CRMS[provider].name} no longer accepts the stored access.`);
+    }
+    throw e;
+  }
+}
+const needsAttention = (c: Conn, provider: CrmKey) => db.integrationConnection.update({ where: { id: c.id }, data: { status: "ACTION_NEEDED", statusReason: `${CRMS[provider].name} no longer accepts the stored access. Connect it again to continue.` } });
+
+/** Checks the details with the CRM first, so "connected" always means that it answered. */
+export async function connectCrm(ctx: Ctx, provider: string, input: Record<string, string>) {
+  if (!isCrm(provider)) throw notFound("Integration");
+  const crm = CRMS[provider];
+  const { secret, token, account } = await crm.connect(input).catch((e) => {
+    throw e instanceof GoogleError && e.status > 0 && e.status < 500 ? badRequest(`${crm.name} refused these details: ${e.message}`) : e instanceof GoogleError ? badRequest(e.message) : e;
+  });
+  const cx = secretCtx(ctx.orgId, provider);
+  const where = { organisationId_provider: { organisationId: ctx.orgId, provider } };
+  const old = await db.integrationConnection.findUnique({ where });
+  const config = { account: account.id, base: token.base } satisfies CrmConfig;
+  const data = { status: "CONNECTED", statusReason: null, accountEmail: account.name, accessTokenEnc: encrypt(token.access, cx), refreshTokenEnc: encrypt(JSON.stringify(secret), cx), tokenExpiresAt: new Date(Date.now() + token.seconds * 1000), scopes: [], connectedById: ctx.userId, config };
+  const c = await db.integrationConnection.upsert({ where, create: { ...data, organisationId: ctx.orgId, provider }, update: data });
+  // Record ids from another account mean nothing in this one.
+  if ((old?.config as Partial<CrmConfig> | undefined)?.account !== account.id) await db.externalLink.deleteMany({ where: { connectionId: c.id } });
+  await audit(ctx, "integration.connected", { type: "integration", id: c.id }, { provider });
+}
+
+const toRecord = (c: FullContact): CrmRecord => {
+  const parts = c.name.trim().split(/\s+/);
+  const first = (k: string) => c.methods.find((m) => m.kind === k)?.normalized;
+  const a = c.addresses[0];
+  return { first: parts.length > 1 ? parts.slice(0, -1).join(" ") : undefined, last: parts.at(-1)!, company: c.company ?? undefined, title: c.title ?? undefined, website: c.website ?? undefined, email: first("EMAIL"), phone: first("PHONE"), city: a?.city ?? undefined, country: a?.country ?? undefined };
+};
+/** One way: from here to the CRM. An empty field here never blanks a field there. */
+async function syncCrm(c: Conn, provider: CrmKey, contact: FullContact) {
+  const record = toRecord(contact);
+  const contentHash = sha256(JSON.stringify(record));
+  const link = await db.externalLink.findUnique({ where: { connectionId_contactId: { connectionId: c.id, contactId: contact.id } } });
+  if (link?.contentHash === contentHash) return;
+  const access = await crmToken(c, provider);
+  const externalId = await CRMS[provider].save({ access, base: (c.config as CrmConfig).base }, record, link?.externalId ?? null);
+  await saveLink(c, { contactId: contact.id }, { externalId, contentHash });
+}
+
+export async function disconnectProvider(a: Actor, provider: string) {
   const c = await connection(a.orgId, provider);
-  const token = c.refreshTokenEnc ? decrypt(c.refreshTokenEnc, secretCtx(c.organisationId, c.provider)) : null;
+  const token = c.refreshTokenEnc && isGoogleProvider(provider) ? decrypt(c.refreshTokenEnc, secretCtx(c.organisationId, c.provider)) : null;
   await db.integrationConnection.update({ where: { id: c.id }, data: { status: "DISCONNECTED", accessTokenEnc: null, refreshTokenEnc: null, tokenExpiresAt: null, statusReason: null } });
   await db.syncJob.updateMany({ where: { connectionId: c.id, status: "PENDING" }, data: { status: "CANCELLED" } });
   await audit(a, "integration.disconnected", { type: "integration", id: c.id }, { provider });
-  const revoked = token ? await google.revoke(token).then(() => true, () => false) : true;
+  const revoked = token ? await revokeGoogle(c.accountEmail, token) : true;
   return { revoked };
 }
 
@@ -153,6 +215,8 @@ async function saveLink(c: Conn, key: { contactId: string } | { taskId: string }
 type Person = { resourceName: string; etag: string; names?: { displayName?: string; unstructuredName?: string }[]; organizations?: { name?: string; title?: string }[]; phoneNumbers?: { value?: string }[]; emailAddresses?: { value?: string }[] };
 const PERSON_FIELDS = "names,organizations,phoneNumbers,emailAddresses";
 
+/** Saved under the name style of whoever connected the Google account. */
+const styled = async (c: Conn, contact: FullContact) => toPerson({ ...contact, name: nameFor((await prefsOf(c.organisationId, c.connectedById)).nameFormat, contact) });
 const toPerson = (c: FullContact) => ({
   names: [{ unstructuredName: c.name }],
   organizations: c.company || c.title ? [{ name: c.company ?? undefined, title: c.title ?? undefined }] : [],
@@ -161,7 +225,7 @@ const toPerson = (c: FullContact) => ({
 });
 
 async function syncPerson(c: Conn, contact: FullContact, force: boolean) {
-  const body = toPerson(contact);
+  const body = await styled(c, contact);
   const contentHash = sha256(JSON.stringify(body));
   const link = await db.externalLink.findUnique({ where: { connectionId_contactId: { connectionId: c.id, contactId: contact.id } } });
   if (link?.contentHash === contentHash && !force) return;
@@ -183,7 +247,7 @@ async function syncPerson(c: Conn, contact: FullContact, force: boolean) {
       return;
     }
   }
-  const p = await google.api<Person>(token, "POST", `people.googleapis.com/v1/people:createContact?personFields=${PERSON_FIELDS}`, { ...body, externalIds: [{ value: contact.id, type: "cardloop" }] });
+  const p = await google.api<Person>(token, "POST", `people.googleapis.com/v1/people:createContact?personFields=${PERSON_FIELDS}`, { ...body, externalIds: [{ value: contact.id, type: "AITIGER" }] });
   await saveLink(c, { contactId: contact.id }, { externalId: p.resourceName, etag: p.etag, contentHash });
 }
 
@@ -195,7 +259,7 @@ export async function resolveConflict(ctx: Ctx, linkId: string, keep: "ours" | "
   if (!link?.contact) throw notFound("Conflict");
   if (keep === "ours") return syncPerson(link.connection, link.contact, true);
   const now = await google.api<Person>(await accessToken(link.connection), "GET", `people.googleapis.com/v1/${link.externalId}?personFields=${PERSON_FIELDS}`);
-  await clearConflict(link.id, now.etag, sha256(JSON.stringify(toPerson(link.contact))));
+  await clearConflict(link.id, now.etag, sha256(JSON.stringify(await styled(link.connection, link.contact))));
 }
 
 // ───────── Google Calendar ─────────
@@ -269,6 +333,7 @@ export async function runSync(jobId: string, lastAttempt: boolean) {
       const contact = await db.contact.findFirst({ where: { id: job.entityId, organisationId: c.organisationId, archivedAt: null }, include: contactInclude });
       if (contact && c.provider === "google_sheets") await syncSheetRow(c, contact);
       if (contact && c.provider === "google_contacts") await syncPerson(c, contact, false);
+      if (contact && isCrm(c.provider)) await syncCrm(c, c.provider, contact);
     }
     await db.syncJob.update({ where: { id: jobId }, data: { status: "DONE", error: null } });
     await db.integrationConnection.update({ where: { id: c.id }, data: { lastSyncAt: new Date() } });
@@ -276,7 +341,11 @@ export async function runSync(jobId: string, lastAttempt: boolean) {
     const permanent = e instanceof PermanentError || (e instanceof GoogleError && !e.transient && e.status !== 401);
     const final = lastAttempt || permanent;
     await db.syncJob.update({ where: { id: jobId }, data: { status: final ? "FAILED" : "PENDING", error: (e as Error).message.slice(0, 500) } });
-    if (e instanceof GoogleError && e.status === 401) await db.integrationConnection.update({ where: { id: c.id }, data: { tokenExpiresAt: null } });
+    if (e instanceof GoogleError && e.status === 401) {
+      // A fresh token is made for the next try. If that is refused as well, a person has to connect again.
+      if (final && isCrm(c.provider)) await needsAttention(c, c.provider);
+      else await db.integrationConnection.update({ where: { id: c.id }, data: { tokenExpiresAt: null } });
+    }
     throw permanent ? new PermanentError((e as Error).message) : e;
   }
 }

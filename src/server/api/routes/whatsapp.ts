@@ -4,7 +4,7 @@ import { VARIABLES, type VarName } from "@/lib/variables";
 import { activity, audit } from "../../audit";
 import { hashToken, safeEqual, sixDigits, verifyMetaSignature } from "../../crypto";
 import { db, type Prisma } from "../../db";
-import { env } from "../../env";
+import { metaApp } from "../../apps";
 import { AppError, badRequest, notFound } from "../../errors";
 import { log } from "../../logger";
 import { assertMember } from "../../services/accounts";
@@ -19,12 +19,12 @@ import { api, open, pageOf, paging } from "../router";
 
 open.get("webhooks/meta", {}, async ({ req }) => {
   const q = new URL(req.url).searchParams;
-  const token = env().META_WEBHOOK_VERIFY_TOKEN;
+  const token = (await metaApp())?.verifyToken;
   if (q.get("hub.mode") !== "subscribe" || !token || !safeEqual(q.get("hub.verify_token") ?? "", token)) throw new AppError(403, "forbidden", "Verification failed.");
   return new Response(q.get("hub.challenge") ?? "", { headers: { "content-type": "text/plain" } });
 });
 open.post("webhooks/meta", { external: true, rawBody: true }, async ({ req }) => {
-  const secret = env().META_APP_SECRET;
+  const secret = (await metaApp())?.appSecret;
   if (!secret) throw new AppError(503, "not_configured", "Meta is not set up on this server.");
   if (Number(req.headers.get("content-length") ?? 0) > 5_000_000) throw new AppError(413, "too_large", "Too large.");
   // The signature covers the exact bytes received, so check it before any parsing.

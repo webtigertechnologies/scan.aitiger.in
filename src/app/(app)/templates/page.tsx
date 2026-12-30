@@ -22,7 +22,7 @@ export default async function Page({ searchParams }: PageProps<"/templates">) {
     <>
       <Head title="Templates and messaging" sub="Meta reviews every WhatsApp template. The status shown here always comes from Meta." />
       <Tabs label="Sections" items={Object.entries(TABS).map(([k, label]) => ({ href: k ? `?tab=${k}` : "/templates", label, on: tab === k }))} />
-      {!conns.length && tab !== "email" && tab !== "optouts" && <p className="note warn">WhatsApp is not connected. {c.can("ADMIN") ? <Link href="/integrations">Connect it in Integrations</Link> : "Ask an administrator to connect it."}</p>}
+      {!conns.length && tab !== "email" && tab !== "optouts" && <p className="note warn">WhatsApp is not connected. {c.can("ADMIN") ? <Link href="/settings/whatsapp">Connect it in Settings</Link> : "Ask an administrator to connect it."}</p>}
       {tab === "" && <Templates />}
       {tab === "automations" && <Automations />}
       {tab === "log" && <Log />}

@@ -4,13 +4,18 @@ import { cardForm, Person, signUp, until } from "../support/client";
 const contact = (name: string, x: object = {}) => ({ name, ...x });
 
 describe("accounts and roles", () => {
-  it("signs in, refuses wrong passwords and signs out", async () => {
+  it("signs in and out, and has no way in with an email or password", async () => {
     const p = await signUp("Alpha");
-    const q = new Person("x", p.email);
-    expect((await q.call("POST", "auth/signin", { email: p.email, password: "wrong-password" })).status).toBe(401);
-    await q.ok("POST", "auth/signin", { email: p.email, password: "a-long-password" });
+    const q = new Person("x", p.phone);
+    await q.enter();
     expect((await q.ok("GET", "me")).organisation.name).toBe("Alpha");
-    expect((await q.ok("GET", "audit")).data.map((a: { action: string }) => a.action)).toEqual(expect.arrayContaining(["auth.sign_in", "auth.sign_in_failed"]));
+    expect((await q.ok("GET", "audit")).data.map((a: { action: string }) => a.action)).toContain("auth.sign_in");
+    for (const path of ["auth/signin", "auth/signup", "auth/forgot", "auth/reset", "me/password"]) expect((await q.call("POST", path, { email: "a@example.com", password: "a-long-password", name: "A" })).status, path).toBe(404);
+    for (const path of ["/signin", "/signin?by=email"]) {
+      const { html } = await new Person().page(path);
+      expect(html).toContain("Mobile number");
+      expect(html).not.toMatch(/type="(email|password)"/);
+    }
     await q.ok("POST", "auth/signout");
     expect((await q.call("GET", "me")).status).toBe(401);
     expect((await q.page("/")).res.headers.get("location")).toContain("/signin");
@@ -19,21 +24,25 @@ describe("accounts and roles", () => {
     const p = await signUp();
     expect((await p.raw("POST", "/api/v1/contacts", { name: "x" }, { origin: "https://evil.example" })).status).toBe(403);
   });
-  it("invites a teammate once, with that role, for that address only", async () => {
+  it("invites a teammate once, with that role, for that number only", async () => {
     const owner = await signUp("Beta");
-    const mail = new Person().email;
-    const { link } = await owner.ok("POST", "team/invitations", { email: mail, role: "VIEWER" });
+    const viewer = new Person("Viewer");
+    const { link, share } = await owner.ok("POST", "team/invitations", { phone: viewer.phone, role: "VIEWER" });
+    expect(share).toContain(`https://wa.me/91${viewer.phone}?text=`);
     const token = new URL(link).searchParams.get("token")!;
     const wrong = await signUp();
-    expect((await wrong.call("POST", "auth/accept-invite", { token })).status).toBeGreaterThanOrEqual(400);
-    const viewer = new Person("Viewer", mail);
-    await viewer.ok("POST", "auth/signup", { name: "Viewer", email: mail, password: "a-long-password", timezone: "UTC", inviteToken: token });
+    expect((await wrong.call("POST", "auth/accept-invite", { token })).status).toBe(403);
+    expect((await new Person().page(`/invite?token=${token}`)).html).toContain("Join Beta");
+    const stranger = new Person();
+    const { ticket } = await stranger.enter();
+    expect((await stranger.call("POST", "auth/code/signup", { ticket, name: "B", inviteToken: token })).status).toBe(403);
+    await viewer.join({ inviteToken: token });
     expect(await viewer.ok("GET", "me")).toMatchObject({ role: "VIEWER", organisation: { name: "Beta" } });
     expect((await viewer.call("POST", "contacts", contact("Nope"))).status).toBe(403);
     expect((await viewer.call("GET", "contacts/export")).status).toBe(403);
     expect((await viewer.call("GET", "audit")).status).toBe(403);
-    expect((await new Person().call("POST", "auth/signup", { name: "B", email: mail, password: "a-long-password", inviteToken: token })).status).toBeGreaterThanOrEqual(400);
-    const m = (await owner.ok("GET", "team")).data.find((x: { user: { email: string } }) => x.user.email === mail);
+    expect((await stranger.call("POST", "auth/code/signup", { ticket, name: "B", inviteToken: token })).status).toBe(400);
+    const m = (await owner.ok("GET", "team")).data.find((x: { user: { phone: string } }) => x.user.phone === `+91${viewer.phone}`);
     await owner.ok("PATCH", `team/${m.id}`, { status: "DEACTIVATED" });
     expect((await viewer.call("GET", "contacts")).status).toBe(401);
   });
@@ -41,7 +50,7 @@ describe("accounts and roles", () => {
     const p = await signUp("Gamma");
     const me = (await p.ok("GET", "team")).data[0];
     expect((await p.call("PATCH", `team/${me.id}`, { role: "MEMBER" })).status).toBe(409);
-    expect((await p.call("POST", "me/delete", { password: "a-long-password" })).status).toBe(409);
+    expect((await p.call("POST", "me/delete")).status).toBe(409);
   });
 });
 
@@ -158,7 +167,7 @@ describe("follow-ups", () => {
 });
 
 describe("every screen", () => {
-  const PAGES = ["/", "/contacts", "/contacts?ask=hot", "/contacts/new", "/contacts/import", "/scans", "/tasks", "/tasks?view=calendar", "/inbox", "/templates", "/templates?tab=automations", "/templates?tab=log", "/templates?tab=optouts", "/templates?tab=email", "/reports", "/reports?days=90", "/team", "/integrations", "/integrations/whatsapp", "/jobs", "/settings", "/meetings", "/nearby", "/profile", "/events", "/referrals"];
+  const PAGES = ["/", "/contacts", "/contacts?ask=hot", "/contacts/new", "/scans", "/tasks", "/tasks?view=calendar", "/inbox", "/templates", "/templates?tab=automations", "/templates?tab=log", "/templates?tab=optouts", "/templates?tab=email", "/reports", "/reports?days=90", "/team", "/integrations/whatsapp", "/settings", ...["email", "selfie", "sheets", "calendar", "google-contacts", "import", "whatsapp", "whatsapp-follow-ups", "crm", "event", "names", "messages", "analytics", "enquiries", "support", "privacy", "ai", "fair-usage", "services", "account", "workspace", "jobs"].map((x) => `/settings/${x}`), "/meetings", "/nearby", "/profile", "/events", "/referrals"];
   it("opens for an owner, with a script policy that has no inline allowance", async () => {
     const p = await signUp("Pages Co");
     expect((await p.page("/meetings")).status).toBe(404);
@@ -175,7 +184,8 @@ describe("every screen", () => {
   it("shows WhatsApp as not connected", async () => {
     const p = await signUp("No WhatsApp Co");
     expect((await p.page("/inbox")).html).toContain("WhatsApp is not connected");
-    expect((await p.page("/integrations")).html).toContain("Not connected");
+    expect((await p.page("/settings/whatsapp")).html).toContain("Not connected");
+    for (const [old, now] of [["/integrations", "/settings"], ["/jobs", "/settings/jobs"], ["/contacts/import", "/settings/import"]]) expect((await p.page(old!)).res.headers.get("location"), old).toContain(now);
   });
 });
 
@@ -184,7 +194,7 @@ describe("workspace data", () => {
     const p = await signUp("Export Co");
     await p.ok("POST", "contacts", contact("Exported Person"));
     await p.ok("POST", "workspace/export");
-    const href = await until("the export", async () => /\/api\/v1\/attachments\/[a-z0-9]+/.exec((await p.page("/settings")).html)?.[0]);
+    const href = await until("the export", async () => /\/api\/v1\/attachments\/[a-z0-9]+/.exec((await p.page("/settings/privacy")).html)?.[0]);
     const all = await (await p.raw("GET", href)).json();
     expect(all.contacts.map((c: { name: string }) => c.name)).toEqual(["Exported Person"]);
     expect(JSON.stringify(all)).not.toContain("passwordHash");

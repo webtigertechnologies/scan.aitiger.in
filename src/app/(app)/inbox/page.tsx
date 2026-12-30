@@ -4,6 +4,7 @@ import { Badge, Empty, Head, qs, Tabs, words } from "@/components/ui";
 import { Composer, ConversationSettings, RetryMessage, ThreadEffects } from "@/components/whatsapp";
 import { inboxFilters, inboxWhere } from "@/server/api/routes/whatsapp";
 import { db } from "@/server/db";
+import { env } from "@/server/env";
 import { type PageCtx, pageCtx, search } from "@/server/page";
 import { nameMap, teamOptions } from "@/server/services/accounts";
 import { contactVars } from "@/server/services/contacts";
@@ -26,8 +27,8 @@ export default async function Page({ searchParams }: PageProps<"/inbox">) {
   return (
     <>
       <Head title="WhatsApp inbox" />
-      {!conn && <div className="note warn">WhatsApp is not connected, so messages cannot be sent or received. {c.can("ADMIN") ? <Link href="/integrations">Connect it in Integrations</Link> : "Ask an administrator to connect it."}</div>}
-      {conn && conn.status !== "CONNECTED" && <div className="note warn"><strong>{words(conn.status)}.</strong> {conn.statusReason} <Link href="/integrations">Open Integrations</Link></div>}
+      {!conn && <div className="note warn">WhatsApp is not connected, so messages cannot be sent or received. {c.can("ADMIN") ? <Link href="/settings/whatsapp">Connect it in Settings</Link> : "Ask an administrator to connect it."}</div>}
+      {conn && conn.status !== "CONNECTED" && <div className="note warn"><strong>{words(conn.status)}.</strong> {conn.statusReason} <Link href="/settings/whatsapp">Open its settings</Link></div>}
       {!total && !s.c ? <div className="card"><Empty>Conversations with customers appear here when they message your WhatsApp Business number, or when you message a contact.</Empty></div> : (
         <>
           <AutoRefresh every={5000} />
@@ -81,7 +82,7 @@ async function Thread({ c, id, connected, back }: { c: PageCtx; id: string; conn
       <div className={`msg out ${m.status === "FAILED" || m.status === "UNKNOWN" ? "failed" : ""}`}>
         {media(m.attachmentId)}
         {m.text && <div className="pre">{m.text}</div>}
-        <div className="meta"><span>{m.automationId ? "Automation" : m.sentById ? names.get(m.sentById) : "Cardloop"}, {c.when(m.createdAt)}</span><span title={m.readAt ? `Read ${c.when(m.readAt)}` : m.deliveredAt ? `Delivered ${c.when(m.deliveredAt)}` : undefined}>{m.status === "UNKNOWN" ? "Not sure it was sent" : words(m.status)}</span></div>
+        <div className="meta"><span>{m.automationId ? "Automation" : m.sentById ? names.get(m.sentById) : env().APP_NAME}, {c.when(m.createdAt)}</span><span title={m.readAt ? `Read ${c.when(m.readAt)}` : m.deliveredAt ? `Delivered ${c.when(m.deliveredAt)}` : undefined}>{m.status === "UNKNOWN" ? "Not sure it was sent" : words(m.status)}</span></div>
         {m.errorMessage && <div className="small">{m.errorMessage}</div>}
         {edit && (m.status === "FAILED" || m.status === "UNKNOWN") && <RetryMessage id={m.id} unknown={m.status === "UNKNOWN"} />}
       </div>

@@ -5,6 +5,7 @@
  */
 import { createSocket } from "node:dgram";
 import { createServer, type IncomingMessage } from "node:http";
+import { crmMock, type SentMail, startSmtp } from "./mock-services";
 
 type Json = Record<string, unknown>;
 type Tpl = { id: string; name: string; language: string; status: string; category: string; components: Json[]; parameter_format: string };
@@ -41,6 +42,9 @@ export function startMock(port: number) {
   const names = new Map<string, string[]>();
   const dns = startDns(port + 1, names);
   const base = `http://localhost:${port}`;
+  const mails: SentMail[] = [];
+  const smtp = startSmtp(port + 2, mails);
+  const others = crmMock(mails);
   let n = 100;
   const log: Hit[] = [];
   const fail = new Map<string, { times: number; status: number; body: Json | null }>();
@@ -59,6 +63,8 @@ export function startMock(port: number) {
       { id: `t2${waba}`, name: "waiting", language: "en", status: "PENDING", category: "MARKETING", parameter_format: "POSITIONAL", components: [{ type: "BODY", text: "Soon" }] },
       { id: `t3${waba}`, name: "reminder", language: "en", status: "APPROVED", category: "UTILITY", parameter_format: "POSITIONAL", components: [{ type: "BODY", text: "Reminder: {{1}} is due {{2}}." }] },
     ]);
+    // Only the company's own account has a template for one-time codes.
+    if (waba.startsWith("1777") && !templates.get(waba)!.some((t) => t.category === "AUTHENTICATION")) templates.get(waba)!.push({ id: `t4${waba}`, name: "login_code", language: "en", status: "APPROVED", category: "AUTHENTICATION", parameter_format: "POSITIONAL", components: [{ type: "BODY", text: "*{{1}}* is your verification code." }, { type: "BUTTONS", buttons: [{ type: "URL", text: "Copy code", url: "https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code=otp{{1}}" }] }] });
     return templates.get(waba)!;
   };
   const err = (status: number, code: number, message: string) => ({ status, body: { error: { message, code, type: "OAuthException" } } });
@@ -74,6 +80,7 @@ export function startMock(port: number) {
       return { body: { data: { app_id: "111222333", is_valid: true, expires_at: 0, scopes, granular_scopes: [{ scope: "whatsapp_business_management", target_ids: [waba] }] } } };
     }
     if (p === "oauth/revoke") return { body: { success: true } };
+    if (p === "111222333") return token === "111222333|test-app-secret" ? { body: { id: p, name: "Test app" } } : err(400, 190, "Error validating client secret.");
     const waba = token?.split("-")[2];
     if (!waba) return err(401, 190, "Invalid OAuth access token.");
     const [id, edge] = p.split("/");
@@ -116,13 +123,19 @@ export function startMock(port: number) {
     return err(404, 100, `No such edge ${p}`);
   }
 
-  function google(method: string, host: string, p: string, body: Json | null, form: URLSearchParams): { status?: number; body: unknown } {
+  function google(method: string, host: string, p: string, body: Json | null, form: URLSearchParams, raw: string): { status?: number; body: unknown } {
     if (host === "oauth2.googleapis.com") {
       if (p === "revoke") return { body: {} };
+      if (form.get("client_secret") === "wrong-secret") return { status: 401, body: { error: "invalid_client", error_description: "Unauthorized" } };
+      if (form.get("code") === "check") return { status: 400, body: { error: "invalid_grant" } };
       if (form.get("refresh_token") === "dead") return { status: 400, body: { error: "invalid_grant" } };
       const code = form.get("code") ?? "";
-      const scope = { s: "https://www.googleapis.com/auth/spreadsheets", c: "https://www.googleapis.com/auth/contacts", e: "https://www.googleapis.com/auth/calendar.events" }[code[0]!] ?? "";
+      const scope = { s: "https://www.googleapis.com/auth/spreadsheets", c: "https://www.googleapis.com/auth/contacts", e: "https://www.googleapis.com/auth/calendar.events", m: "https://www.googleapis.com/auth/gmail.send" }[code[0]!] ?? "";
       return { body: { access_token: "ga", refresh_token: "gr", expires_in: 3600, scope: `openid email ${scope}`, id_token: `x.${Buffer.from(JSON.stringify({ email: "owner@example.com" })).toString("base64url")}.x` } };
+    }
+    if (host === "gmail.googleapis.com") {
+      mails.push({ from: "gmail", to: [/^To: (.*)$/m.exec(raw)![1]!.trim()], user: "gmail", text: raw });
+      return { body: { id: `gm${++n}` } };
     }
     if (host === "sheets.googleapis.com") {
       const [, , , id, , rawRange] = `/${p}`.split("/");
@@ -174,9 +187,10 @@ export function startMock(port: number) {
     const body = type.includes("json") && raw.length ? (JSON.parse(raw.toString()) as Json) : null;
     const [first, ...rest] = url.pathname.slice(1).split("/");
     const path = rest.join("/");
-    const send = (status: number, b: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(b));
+    const send = (status: number, b: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(status === 204 ? undefined : JSON.stringify(b));
     if (first === "_log") return send(200, log);
-    if (first === "_state") return send(200, { sheets: [...sheets.values()], people: [...people.values()], events: [...events.values()] });
+    if (first === "_state") return send(200, { sheets: [...sheets.values()], people: [...people.values()], events: [...events.values()], ...others.state() });
+    if (first === "_forget-microsoft") return others.forgetMicrosoft(), send(200, {});
     if (first === "_fail") {
       const f = body as { path: string; times: number; status: number; body: Json | null };
       return fail.set(f.path, f), send(200, {});
@@ -202,8 +216,9 @@ export function startMock(port: number) {
       f[1].times--;
       return f[1].status === 0 ? void res.destroy() : send(f[1].status, f[1].body);
     }
-    const r = first?.startsWith("v") ? meta(req.method!, path, url.searchParams, token, body, raw, type) : google(req.method!, first!, path, body, new URLSearchParams(raw.toString()));
+    const other = others.find(first!);
+    const r = other ? other(req.method!, path, url.searchParams, token, body, new URLSearchParams(raw.toString()), raw.toString()) : first?.startsWith("v") ? meta(req.method!, path, url.searchParams, token, body, raw, type) : google(req.method!, first!, path, body, new URLSearchParams(raw.toString()), raw.toString());
     send(r.status ?? 200, r.body);
   });
-  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => (server.close(), dns.close()) })));
+  return new Promise<{ base: string; close: () => void }>((ok) => server.listen(port, () => ok({ base, close: () => (server.close(), dns.close(), smtp.close()) })));
 }

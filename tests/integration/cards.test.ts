@@ -31,10 +31,9 @@ const visit = (host: string, path = "/", method = "GET", body?: object, headers:
 describe("my profile", () => {
   it("gives every person a private card and address of their own, whatever their role", async () => {
     const owner = await signUp("Card Co");
-    const mail = new Person().email;
-    const { link } = await owner.ok("POST", "team/invitations", { email: mail, role: "VIEWER" });
-    const viewer = new Person("Test Person", mail);
-    await viewer.ok("POST", "auth/signup", { name: "Test Person", email: mail, password: "a-long-password", timezone: "UTC", inviteToken: new URL(link).searchParams.get("token") });
+    const viewer = new Person();
+    const { link } = await owner.ok("POST", "team/invitations", { phone: viewer.phone, role: "VIEWER" });
+    await viewer.join({ inviteToken: new URL(link).searchParams.get("token") });
     const [a, b] = [await mine(owner), await mine(viewer)];
     expect(a).toMatchObject({ published: false, card: { name: "Test Person", business: { name: "Card Co" } } });
     expect(a.slug).toMatch(/^test-person/);

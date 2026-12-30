@@ -7,6 +7,8 @@ import type { ScanStatus } from "@/generated/prisma/enums";
 import { db } from "@/server/db";
 import { pageCtx, pageNo, search } from "@/server/page";
 import { nameMap } from "@/server/services/accounts";
+import { prefsOf } from "@/server/services/prefs";
+import { eventNow } from "@/lib/prefs";
 
 export const metadata = { title: "Card scans" };
 const VIEWS: [string, string][] = [["", "All"], ["NEEDS_REVIEW", "To check"], ["FAILED", "Failed"], ["SAVED", "Saved"], ["DISCARDED", "Discarded"]];
@@ -15,12 +17,12 @@ export default async function Page({ searchParams }: PageProps<"/scans">) {
   const status = VIEWS.some(([v]) => v && v === s.status) ? (s.status as ScanStatus) : undefined;
   const where = { organisationId: c.orgId, ...(status ? { status } : {}) };
   const page = pageNo(s);
-  const [rows, total, org, names] = await Promise.all([db.cardScan.findMany({ where, include: { contact: { select: { id: true, name: true } } }, orderBy: { createdAt: "desc" }, skip: (page - 1) * 25, take: 25 }), db.cardScan.count({ where }), db.organisation.findUniqueOrThrow({ where: { id: c.orgId } }), nameMap(c.orgId)]);
+  const [prefs, rows, total, org, names] = await Promise.all([prefsOf(c.orgId, c.userId), db.cardScan.findMany({ where, include: { contact: { select: { id: true, name: true } } }, orderBy: { createdAt: "desc" }, skip: (page - 1) * 25, take: 25 }), db.cardScan.count({ where }), db.organisation.findUniqueOrThrow({ where: { id: c.orgId } }), nameMap(c.orgId)]);
   return (
     <>
       <Head title="Card scans" sub="Every card waits for your check before it becomes a contact." />
       {rows.some((r) => r.status === "QUEUED" || r.status === "PROCESSING") && <AutoRefresh />}
-      {c.can("MEMBER") && <ScanUploader bulk={org.bulkScanEnabled} />}
+      {c.can("MEMBER") && <ScanUploader bulk={org.bulkScanEnabled} bothSides={prefs.bothSides} event={eventNow(prefs, c.user.timezone) ?? ""} />}
       <Tabs label="Filter scans" items={VIEWS.map(([v, label]) => ({ href: qs({}, { status: v }), label, on: (status ?? "") === v }))} />
       {rows.length ? (
         <div className="card flush scroll"><table className="cards">

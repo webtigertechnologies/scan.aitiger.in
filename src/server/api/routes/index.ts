@@ -9,4 +9,5 @@ import "./workspace";
 import "./modules";
 import "./cards";
 import "./platform";
+import "./settings";
 import "./system";

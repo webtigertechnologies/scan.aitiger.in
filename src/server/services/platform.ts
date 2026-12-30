@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { loginName } from "@/lib/mobile";
 import { audit } from "../audit";
 import type { Admin } from "../auth/session";
-import { emailConfigured } from "../adapters/email";
 import { db, type Prisma, type Tx } from "../db";
-import { badRequest, conflict, notConfigured, notFound } from "../errors";
+import { badRequest, conflict, notFound } from "../errors";
 import { queue, QUEUES, type QueueName } from "../queues";
-import { requestReset } from "./accounts";
 import { usageSummary } from "./usage";
 
 /*
@@ -16,7 +15,7 @@ import { usageSummary } from "./usage";
 
 const month = () => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
 
-const record = (a: Admin, action: string, on: { orgId?: string; id?: string; label: string }, detail?: Prisma.InputJsonValue, tx: Tx = db) =>
+export const record = (a: Admin, action: string, on: { orgId?: string; id?: string; label: string }, detail?: Prisma.InputJsonValue, tx: Tx = db) =>
   tx.platformLog.create({ data: { actorId: a.userId, ip: a.ip, action, organisationId: on.orgId, targetId: on.id, label: on.label, detail } });
 
 // ───────── Overview ─────────
@@ -51,7 +50,7 @@ export type WorkspaceFilter = { q?: string; status?: string; plan?: string };
 export async function listWorkspaces(f: WorkspaceFilter, p: { page: number; pageSize: number }) {
   const q = f.q?.trim();
   const where: Prisma.OrganisationWhereInput = {
-    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { memberships: { some: { status: "ACTIVE", user: { OR: [{ email: { contains: q, mode: "insensitive" } }, { name: { contains: q, mode: "insensitive" } }] } } } }] } : {}),
+    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { memberships: { some: { status: "ACTIVE", user: { OR: [{ email: { contains: q, mode: "insensitive" } }, { name: { contains: q, mode: "insensitive" } }, ...(q.replace(/\D/g, "").length > 3 ? [{ phone: { contains: q.replace(/\D/g, "") } }] : [])] } } } }] } : {}),
     ...(f.status === "suspended" ? { suspendedAt: { not: null } } : f.status === "deleting" ? { deletionRequestedAt: { not: null } } : f.status === "active" ? { suspendedAt: null, deletionRequestedAt: null } : {}),
     ...(f.plan === "none" ? { subscription: null } : f.plan ? { subscription: { planId: f.plan } } : {}),
   };
@@ -64,7 +63,7 @@ export async function listWorkspaces(f: WorkspaceFilter, p: { page: number; page
       select: {
         id: true, name: true, createdAt: true, suspendedAt: true, deletionRequestedAt: true,
         subscription: { select: { plan: { select: { name: true } } } },
-        memberships: { where: { role: "OWNER", status: "ACTIVE" }, orderBy: { createdAt: "asc" }, take: 1, select: { user: { select: { name: true, email: true } } } },
+        memberships: { where: { role: "OWNER", status: "ACTIVE" }, orderBy: { createdAt: "asc" }, take: 1, select: { user: { select: { name: true, email: true, phone: true } } } },
         _count: { select: { memberships: { where: { status: "ACTIVE" } } } },
       },
     }),
@@ -90,9 +89,9 @@ export async function getWorkspace(id: string) {
   const o = await db.organisation.findUnique({
     where: { id },
     select: {
-      id: true, name: true, kind: true, timezone: true, createdAt: true, suspendedAt: true, suspendedReason: true, deletionRequestedAt: true,
+      id: true, name: true, kind: true, timezone: true, billingEmail: true, createdAt: true, suspendedAt: true, suspendedReason: true, deletionRequestedAt: true,
       subscription: { select: { planId: true } },
-      memberships: { orderBy: [{ status: "asc" }, { createdAt: "asc" }], select: { id: true, role: true, status: true, userId: true, user: { select: { name: true, email: true, deletedAt: true } } } },
+      memberships: { orderBy: [{ status: "asc" }, { createdAt: "asc" }], select: { id: true, role: true, status: true, userId: true, user: { select: { name: true, email: true, phone: true, deletedAt: true } } } },
       waConnections: { orderBy: { createdAt: "desc" }, select: { id: true, status: true, statusReason: true, lastWebhookAt: true } },
       integrations: { select: { id: true, provider: true, status: true, lastSyncAt: true } },
       _count: { select: { contacts: true, tasks: true, scans: true, conversations: true } },
@@ -156,12 +155,12 @@ export async function setPlan(a: Admin, id: string, planId: string | null) {
 
 export async function listPeople(q: string | undefined, p: { page: number; pageSize: number }) {
   const s = q?.trim();
-  const where: Prisma.UserWhereInput = { deletedAt: null, ...(s ? { OR: [{ email: { contains: s, mode: "insensitive" } }, { name: { contains: s, mode: "insensitive" } }] } : {}) };
+  const where: Prisma.UserWhereInput = { deletedAt: null, ...(s ? { OR: [{ email: { contains: s, mode: "insensitive" } }, { name: { contains: s, mode: "insensitive" } }, ...(s.replace(/\D/g, "").length > 3 ? [{ phone: { contains: s.replace(/\D/g, "") } }] : [])] } : {}) };
   const [rows, total] = await Promise.all([
     db.user.findMany({
       where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (p.page - 1) * p.pageSize, take: p.pageSize,
       select: {
-        id: true, name: true, email: true, createdAt: true, isPlatformAdmin: true,
+        id: true, name: true, email: true, phone: true, createdAt: true, isPlatformAdmin: true,
         memberships: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" }, select: { role: true, organisation: { select: { id: true, name: true } } } },
         sessions: { where: { expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" }, select: { lastSeenAt: true } },
       },
@@ -172,23 +171,15 @@ export async function listPeople(q: string | undefined, p: { page: number; pageS
 }
 
 const person = async (id: string) => {
-  const u = await db.user.findFirst({ where: { id, deletedAt: null }, select: { id: true, email: true } });
+  const u = await db.user.findFirst({ where: { id, deletedAt: null }, select: { id: true, email: true, phone: true } });
   if (!u) throw notFound("Person");
   return u;
 };
 export async function signOutPerson(a: Admin, id: string) {
   const u = await person(id);
   const r = await db.session.deleteMany({ where: { userId: id } });
-  await record(a, "person.signed_out", { id, label: u.email }, { sessions: r.count });
+  await record(a, "person.signed_out", { id, label: loginName(u) }, { sessions: r.count });
 }
-/** The link goes only to the person. Showing it here would let an administrator open their account. */
-export async function sendReset(a: Admin, id: string) {
-  if (!emailConfigured()) throw notConfigured("Email is not set up on this server, so the link cannot be sent. Add the SMTP settings first.");
-  const u = await person(id);
-  await requestReset(u.email);
-  await record(a, "person.reset_sent", { id, label: u.email });
-}
-
 // ───────── Plans ─────────
 
 export const listPlans = () => db.plan.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { subscriptions: true } } } });

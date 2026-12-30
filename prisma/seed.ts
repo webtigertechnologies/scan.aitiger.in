@@ -3,9 +3,7 @@
  * domain, and phone numbers come from ranges kept for fiction. Nothing here is
  * marked as sent, synced or connected.
  */
-import { randomBytes } from "node:crypto";
 import { db } from "../src/server/db";
-import { hashPassword } from "../src/server/services/accounts";
 import { buildMethods } from "../src/server/services/contacts";
 
 if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
@@ -16,9 +14,7 @@ if (await db.user.findUnique({ where: { email: "asha@demo.example" } })) {
   console.log("The demo workspace already exists, so nothing was changed.");
   process.exit(0);
 }
-const password = process.env.DEMO_PASSWORD || randomBytes(9).toString("base64url");
-const passwordHash = await hashPassword(password);
-const user = (name: string, email: string) => db.user.create({ data: { name, email, passwordHash } });
+const user = (name: string, email: string) => db.user.create({ data: { name, email } });
 const [asha, ravi] = [await user("Asha Demo", "asha@demo.example"), await user("Ravi Demo", "ravi@demo.example")];
 const org = await db.organisation.create({ data: { name: "Demo Trading Co", kind: "TEAM", memberships: { create: [{ userId: asha.id, role: "OWNER" }, { userId: ravi.id, role: "MEMBER" }] } } });
 const o = { organisationId: org.id };
@@ -57,6 +53,6 @@ for (const [title, who, days, ownerId] of tasks) {
   const dueAt = new Date(Date.now() + days * day);
   await db.task.create({ data: { ...o, title, contactId: ids[who], ownerId, createdById: asha.id, dueAt, history: { create: { actorId: asha.id, change: "Created" } }, ...(days > 0 ? { reminders: { create: { ...o, userId: ownerId, remindAt: dueAt } } } : {}) } });
 }
-console.log(`Demo workspace ready.\n  Sign in as asha@demo.example (owner) or ravi@demo.example (member)\n  Password: ${password}`);
+console.log("Demo workspace ready. The demo people have no mobile number. To look around as one of them, make a sign-in link:\n  npm run sign-in-link -- asha@demo.example   (owner)\n  npm run sign-in-link -- ravi@demo.example   (member)");
 await db.$disconnect();
 process.exit(0);

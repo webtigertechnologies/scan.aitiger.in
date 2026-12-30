@@ -19,8 +19,11 @@ export default async function setup() {
     SESSION_SECRET: "test-only-session-secret-0123456789abcdef",
     ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     ...TEST_META,
+    LOGIN_TEST_CODE: "123456",
     GOOGLE_CLIENT_ID: "test-client",
     GOOGLE_CLIENT_SECRET: "test-secret",
+    MICROSOFT_CLIENT_ID: "test-ms-client",
+    MICROSOFT_CLIENT_SECRET: "test-ms-secret",
     TEST_PROVIDER_BASE_URL: mock.base,
     DNS_SERVER: "127.0.0.1:3191",
     OBJECT_STORAGE_PATH: mkdtempSync(join(tmpdir(), "cardloop-test-")),
@@ -32,7 +35,7 @@ export default async function setup() {
   const { Client } = await import("pg");
   const pg = new Client({ connectionString: env.DATABASE_URL });
   await pg.connect();
-  await pg.query('TRUNCATE "User", "Organisation", "WebhookEvent", "Event", "Referral", "Plan" CASCADE');
+  await pg.query('TRUNCATE "User", "Organisation", "WebhookEvent", "Event", "Referral", "Plan", "LoginCode", "LoginSender", "PlatformApp" CASCADE');
   await pg.end();
   const { Redis } = await import("ioredis");
   const r = new Redis(env.REDIS_URL!);

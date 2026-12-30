@@ -32,9 +32,9 @@ export default async function Page() {
     review && { href: "/scans?status=NEEDS_REVIEW", text: `${review} ${review === 1 ? "card needs" : "cards need"} a quick check before saving` },
     failedScans && { href: "/scans?status=FAILED", text: `${failedScans} ${failedScans === 1 ? "card" : "cards"} could not be read` },
     failedMsg && { href: "/templates?tab=log&status=FAILED", text: `${failedMsg} WhatsApp ${failedMsg === 1 ? "message" : "messages"} did not go through this week` },
-    failedSync && { href: "/integrations", text: `${failedSync} Google ${failedSync === 1 ? "sync" : "syncs"} failed this week` },
-    conn && conn.status !== "CONNECTED" && { href: "/integrations", text: `WhatsApp: ${conn.statusReason ?? "setup is not finished"}` },
-    !conn && { href: "/integrations", text: "WhatsApp is not connected yet" },
+    failedSync && { href: "/settings", text: `${failedSync} ${failedSync === 1 ? "sync" : "syncs"} failed this week` },
+    conn && conn.status !== "CONNECTED" && { href: "/settings/whatsapp", text: `WhatsApp: ${conn.statusReason ?? "setup is not finished"}` },
+    !conn && { href: "/settings/whatsapp", text: "WhatsApp is not connected yet" },
   ].filter((x): x is { href: string; text: string } => Boolean(x));
   return (
     <>

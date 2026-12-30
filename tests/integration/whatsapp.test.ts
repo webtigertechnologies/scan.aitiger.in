@@ -17,9 +17,9 @@ describe("connecting", () => {
     expect(scope.body.error.message).toContain("whatsapp_business_messaging");
     const s3 = await p.ok("POST", "whatsapp/onboarding");
     expect((await p.call("POST", "whatsapp/onboarding/finish", { state: s3.state, code: "good-1000199", wabaId: "1000100" })).status).toBe(400); // token covers another account
-    expect((await p.page("/integrations")).html).toContain("Not connected");
+    expect((await p.page("/settings/whatsapp")).html).toContain("Not connected");
     expect((await connect(p, "1000100")).status).toBe("CONNECTED");
-    const html = (await p.page("/integrations")).html;
+    const html = (await p.page("/settings/whatsapp")).html;
     expect(html).toContain("Shop 1000100");
     expect(html).not.toContain("tok-good");
     const calls = (await mock.log()).filter((h) => h.token === "tok-good-1000100");
@@ -219,7 +219,7 @@ describe("a connected workspace", () => {
     const q = await signUp("Limits Co");
     await connect(q, "1000201");
     await hook(change("1000201", "account_update", { event: "ACCOUNT_RESTRICTION", restriction_info: [{ restriction_type: "RESTRICTED_BIZ_INITIATED_MESSAGING" }] }));
-    await until("restricted", async () => (await q.page("/integrations")).html.includes("restricted biz initiated messaging"));
+    await until("restricted", async () => (await q.page("/settings/whatsapp")).html.includes("restricted biz initiated messaging"));
     await hook(change("9", "account_update", { event: "PARTNER_REMOVED", waba_info: { waba_id: "1000201" } }));
     await until("removed", async () => (await q.page("/inbox")).html.includes("WhatsApp is not connected"));
   });
@@ -252,5 +252,33 @@ describe("the assistant for teammates", () => {
     await until("task", async () => (await p.ok("GET", "tasks")).data.some((t: { title: string; contactId: string }) => /call Arjun/i.test(t.title) && t.contactId));
     await hook(inbound(W, me, text("find spices")));
     await said("Found one");
+  }, 90_000);
+  it("asks for the back when both sides are wanted, tags the event, and skips a photo sent twice", async () => {
+    const W = "1000301";
+    const me = "12025550141";
+    const p = await signUp("Both Sides Co");
+    await connect(p, W);
+    await p.ok("PATCH", "me/preferences", { bothSides: true, event: { name: "India Expo", until: null } });
+    const said = async (part: string) => until(`reply "${part}"`, async () => (await sent(phoneOf(W))).find((m) => m.to === me && JSON.stringify(m).includes(part)), 25_000);
+    const press = (ask: any, i = 0) => hook(inbound(W, me, { type: "interactive", interactive: { type: "button_reply", button_reply: ask.interactive.action.buttons[i].reply } })); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const photo = async (lines: string[]) => hook(inbound(W, me, { type: "image", image: { id: await mock.media(phoneOf(W), await cardImage(lines), "image/png"), mime_type: "image/png" } }));
+    const { code } = await p.ok("POST", "whatsapp/link");
+    await hook(inbound(W, me, text(`link ${code}`)));
+    await said("is linked");
+    const front = ["Nisha Verma", "Verma Tools Ltd", "nisha@example.com"];
+    await photo(front);
+    const back = await said("photo of the back");
+    await press(back);
+    const ask = await said("Save contact");
+    expect(JSON.stringify(ask)).toContain("Nisha Verma");
+    await photo(front);
+    const same = await said("already sent me this photo");
+    expect((await p.ok("GET", "scans")).pagination.total).toBe(1);
+    await press(ask);
+    await said("Saved Nisha Verma");
+    const [c] = (await p.ok("GET", "contacts")).data;
+    expect((await p.ok("GET", `contacts/${c.id}`)).event).toBe("India Expo");
+    await press(same);
+    await until("a second scan", async () => (await p.ok("GET", "scans")).pagination.total === 2);
   }, 90_000);
 });

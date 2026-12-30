@@ -1,6 +1,6 @@
 import type { Mapping } from "@/lib/templates";
 import { formatWhen } from "@/lib/when";
-import { emailConfigured } from "../adapters/email";
+import { emailConfigured } from "../apps";
 import { db, type Prisma } from "../db";
 import { env } from "../env";
 import { AppError } from "../errors";
@@ -37,7 +37,8 @@ async function deliverReminder(id: string) {
   result.inApp = "Delivered";
   if (u.notifyWhatsApp) result.whatsapp = await viaWhatsApp(r.organisationId, u, id, r.taskId, text, member.organisation, { title: r.task.title, when: when ?? "" });
   if (u.notifyEmail) {
-    if (!emailConfigured()) result.email = "Email is not set up";
+    if (!(await emailConfigured())) result.email = "Email is not set up";
+    else if (!u.email) result.email = "No email address on this account";
     else if (await db.emailMessage.findFirst({ where: { purpose: `reminder:${id}` } })) result.email = "Queued";
     else {
       await sendSystemEmail(u.email, `Reminder: ${r.task.title}`, `${text}\n\n${env().APP_URL}/tasks?task=${r.taskId}`, `reminder:${id}`, r.organisationId);

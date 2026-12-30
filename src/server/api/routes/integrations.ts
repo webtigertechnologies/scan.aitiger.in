@@ -1,24 +1,36 @@
 import { z } from "zod";
-import { authUrl, isGoogleProvider } from "../../adapters/google";
+import { authUrl, isGoogleProvider, PROVIDERS } from "../../adapters/google";
 import { audit } from "../../audit";
-import { encrypt, randomToken } from "../../crypto";
+import { encrypt, randomToken, readState } from "../../crypto";
 import { db } from "../../db";
 import { env } from "../../env";
-import { AppError, badRequest, notFound } from "../../errors";
-import { configureSheet, disconnectGoogle, finishGoogle, oauthState, resolveCalendarConflict, resolveConflict, retrySync, syncAll } from "../../services/integrations";
+import { hasRole } from "../../auth/roles";
+import { AppError, badRequest, forbidden, notFound } from "../../errors";
+import { finishGmail } from "../../services/mailbox";
+import { configureSheet, connectCrm, connection, disconnectProvider, finishGoogle, oauthState, resolveCalendarConflict, resolveConflict, retrySync, syncAll } from "../../services/integrations";
 import { checkUrl } from "../../services/webhooks-out";
 import { enqueue } from "../../queues";
 import { api } from "../router";
 
+const GOOGLE_PAGE: Record<string, string> = { google_sheets: "/settings/sheets", google_contacts: "/settings/google-contacts", google_calendar: "/settings/calendar" };
 api.post("integrations/google/:provider/connect", { role: "ADMIN" }, async ({ ctx, params }) => {
   if (!isGoogleProvider(params.provider!)) throw notFound("Integration");
-  return { url: authUrl(params.provider, oauthState(ctx, params.provider)) };
+  return { url: await authUrl(PROVIDERS[params.provider].scope, oauthState(ctx, params.provider)) };
 });
-api.get("integrations/google/callback", { role: "ADMIN" }, async ({ ctx, req }) => {
+/** One address for every Google sign-in, so that only one has to be registered at Google. */
+api.get("integrations/google/callback", { role: "MEMBER" }, async ({ ctx, req }) => {
   const q = new URL(req.url).searchParams;
-  const back = (k: string, v: string) => Response.redirect(`${env().APP_URL}/integrations?${k}=${encodeURIComponent(v)}`, 303);
+  const s = readState(q.get("state") ?? "");
+  const gmail = s?.kind === "gmail";
+  if (!gmail && !hasRole(ctx.role, "ADMIN")) throw forbidden();
+  const page = gmail ? "/settings/email" : (GOOGLE_PAGE[s?.provider ?? ""] ?? "/settings");
+  const back = (k: string, v: string) => Response.redirect(`${env().APP_URL}${page}?${k}=${encodeURIComponent(v)}`, 303);
   if (q.get("error")) return back("error", q.get("error") === "access_denied" ? "Google access was not allowed." : "Google reported a problem. Try again.");
   try {
+    if (gmail) {
+      await finishGmail(ctx, q.get("code") ?? "", q.get("state") ?? "");
+      return back("connected", "1");
+    }
     return back("connected", await finishGoogle(ctx, q.get("code") ?? "", q.get("state") ?? ""));
   } catch (e) {
     if (e instanceof AppError) return back("error", e.message);
@@ -26,7 +38,10 @@ api.get("integrations/google/callback", { role: "ADMIN" }, async ({ ctx, req }) 
     throw e;
   }
 });
-api.post("integrations/google/:provider/disconnect", { role: "ADMIN" }, ({ ctx, params }) => disconnectGoogle(ctx, params.provider!));
+api.post("integrations/google/:provider/disconnect", { role: "ADMIN" }, ({ ctx, params }) => disconnectProvider(ctx, params.provider!));
+api.post("integrations/crm/:provider/connect", { role: "ADMIN", limit: 10, body: z.record(z.string().max(40), z.string().trim().max(2000)) }, ({ ctx, params, body }) => connectCrm(ctx, params.provider!, body));
+api.post("integrations/crm/:provider/disconnect", { role: "ADMIN" }, async ({ ctx, params }) => void (await disconnectProvider(ctx, (await connection(ctx.orgId, params.provider!)).provider)));
+api.post("integrations/crm/:provider/sync", { role: "MANAGER", limit: 5 }, async ({ ctx, params }) => ({ queued: await syncAll(ctx, params.provider!) }));
 api.post("integrations/google/:provider/sync", { role: "MANAGER", limit: 5 }, async ({ ctx, params }) => ({ queued: await syncAll(ctx, params.provider!) }));
 api.post("integrations/sheets/config", { role: "ADMIN", body: z.object({ sheet: z.string().trim().max(500).optional(), tab: z.string().trim().max(100).optional(), columns: z.array(z.string()).max(20).optional() }) }, ({ ctx, body }) => configureSheet(ctx, { ...body, sheet: body.sheet || undefined, tab: body.tab || undefined }));
 api.post("integrations/conflicts/:id", { role: "MANAGER", body: z.object({ keep: z.enum(["ours", "theirs"]) }) }, async ({ ctx, params, body }) => {

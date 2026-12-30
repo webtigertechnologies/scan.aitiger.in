@@ -13,6 +13,9 @@ for (const g of await db.integrationConnection.findMany({ where: { OR: [{ access
   await db.integrationConnection.update({ where: { id: g.id }, data: { accessTokenEnc: again(g.accessTokenEnc, context), refreshTokenEnc: again(g.refreshTokenEnc, context) } });
 }
 for (const w of await db.webhookEndpoint.findMany()) await db.webhookEndpoint.update({ where: { id: w.id }, data: { secretEnc: again(w.secretEnc, `webhook:${w.organisationId}`)! } });
+for (const m of await db.mailbox.findMany()) await db.mailbox.update({ where: { id: m.id }, data: { secretEnc: again(m.secretEnc, `mailbox:${m.organisationId}:${m.userId}`)! } });
+for (const p of await db.platformApp.findMany()) await db.platformApp.update({ where: { id: p.id }, data: { secretEnc: again(p.secretEnc, `platform-app:${p.id}`)! } });
+for (const s of await db.loginSender.findMany()) await db.loginSender.update({ where: { id: s.id }, data: { tokenEnc: again(s.tokenEnc, "login-sender:token")!, appSecretEnc: again(s.appSecretEnc, "login-sender:app-secret") } });
 console.log(`Re-encrypted ${done} stored values. ENCRYPTION_KEY_PREVIOUS can now be emptied.`);
 await db.$disconnect();
 process.exit(0);

@@ -29,10 +29,10 @@ export function CardView({ card: c, slug, media, preview }: { card: CardData; sl
   const name = c.name || "Your name";
   const place = [c.city, c.region, c.country].filter(Boolean).join(", ");
   const quick = [
-    c.phone && { label: "Call", href: telLink(c.phone), d: ICONS.call },
-    c.whatsapp && { label: "WhatsApp", href: waLink(c.whatsapp), d: ICONS.chat, ...ext },
-    c.email && { label: "Email", href: `mailto:${c.email}`, d: ICONS.mail },
-    c.website && { label: "Website", href: c.website, d: ICONS.web, ...ext },
+    c.phone && { label: "Call", "data-click": "call", href: telLink(c.phone), d: ICONS.call },
+    c.whatsapp && { label: "WhatsApp", "data-click": "whatsapp", href: waLink(c.whatsapp), d: ICONS.chat, ...ext },
+    c.email && { label: "Email", "data-click": "email", href: `mailto:${c.email}`, d: ICONS.mail },
+    c.website && { label: "Website", "data-click": "website", href: c.website, d: ICONS.web, ...ext },
   ].filter((x) => x !== "");
   const social = SOCIAL_KEYS.map((k) => ({ k, url: socialUrl(k, c.socials[k]) })).filter((x) => x.url);
   const buttons = c.buttons.filter((x) => x.label);
@@ -48,17 +48,17 @@ export function CardView({ card: c, slug, media, preview }: { card: CardData; sl
       </header>
       <div className="stack-l body">
         <div className="stack">
-          <a className="btn primary" href={`/api/v1/public/profiles/${slug}/vcard`}>Save contact</a>
+          <a className="btn primary" data-click="save" href={`/api/v1/public/profiles/${slug}/vcard`}>Save contact</a>
           {quick.length > 0 && <div className="quick">{quick.map(({ label, d, ...a }) => <a key={label} {...a}><Icon d={d} />{label}</a>)}</div>}
-          {buttons.map((x, i) => <a key={i} className="btn" href={x.url || undefined} {...ext}>{x.label}</a>)}
+          {buttons.map((x, i) => <a key={i} className="btn" data-click={`button:${x.label}`} href={x.url || undefined} {...ext}>{x.label}</a>)}
         </div>
         {c.about && <Part title="About"><p className="pre">{c.about}</p></Part>}
-        {products.length > 0 && <Part title="Products and services"><ul className="plain goods">{products.map((x, i) => <li key={i}>{x.imageId && <img src={media(x.imageId)} alt="" loading="lazy" />}<div className="stack-s"><h3>{x.name}</h3>{x.price && <p className="strong">{x.price}</p>}{x.detail && <p className="pre small">{x.detail}</p>}{x.url && <a className="small" href={x.url} {...ext}>See more</a>}</div></li>)}</ul></Part>}
+        {products.length > 0 && <Part title="Products and services"><ul className="plain goods">{products.map((x, i) => <li key={i}>{x.imageId && <img src={media(x.imageId)} alt="" loading="lazy" />}<div className="stack-s"><h3>{x.name}</h3>{x.price && <p className="strong">{x.price}</p>}{x.detail && <p className="pre small">{x.detail}</p>}{x.url && <a className="small" data-click="product" href={x.url} {...ext}>See more</a>}</div></li>)}</ul></Part>}
         {(b.logoId || b.about || b.industry || b.phone || b.email || b.website || b.address || b.hours || gst?.ok) && (
           <Part title={b.name || "Business"}>
             {b.logoId && <img className="blogo" src={media(b.logoId)} alt={`${b.name || "Business"} logo`} />}
             {b.about && <p className="pre">{b.about}</p>}
-            <dl className="facts">
+            <dl className="facts" data-click="business">
               <Fact k="Field">{b.industry}</Fact>
               <Fact k="Phone">{b.phone && <a href={telLink(b.phone)}>{b.phone}</a>}</Fact>
               <Fact k="Email">{b.email && <a href={`mailto:${b.email}`}>{b.email}</a>}</Fact>
@@ -69,15 +69,15 @@ export function CardView({ card: c, slug, media, preview }: { card: CardData; sl
             </dl>
           </Part>
         )}
-        {social.length > 0 && <Part title="Find me on"><div className="row">{social.map((x) => <a key={x.k} className="btn sm" href={x.url!} {...ext}>{SOCIALS[x.k].name}</a>)}</div></Part>}
+        {social.length > 0 && <Part title="Find me on"><div className="row">{social.map((x) => <a key={x.k} className="btn sm" data-click={x.k} href={x.url!} {...ext}>{SOCIALS[x.k].name}</a>)}</div></Part>}
         {(p.upi || p.account || p.link) && (
           <Part title="Payment">
-            {p.upi && upiOk(p.upi) && <div className="pay"><Qr text={upiLink(p.upi, payName)} label={`UPI code to pay ${payName}`} /><div className="stack-s"><span className="small soft">Scan with any UPI app, or on this phone:</span><a className="btn sm" href={upiLink(p.upi, payName)}>Pay with UPI</a><span className="mono">{p.upi}</span></div></div>}
+            {p.upi && upiOk(p.upi) && <div className="pay"><Qr text={upiLink(p.upi, payName)} label={`UPI code to pay ${payName}`} /><div className="stack-s"><span className="small soft">Scan with any UPI app, or on this phone:</span><a className="btn sm" data-click="pay" href={upiLink(p.upi, payName)}>Pay with UPI</a><span className="mono">{p.upi}</span></div></div>}
             {p.account && <dl className="facts"><Fact k="Name">{payName}</Fact><Fact k="Bank">{p.bank}</Fact><Fact k="Account"><span className="mono">{p.account}</span></Fact><Fact k="IFSC">{p.ifsc && <span className="mono">{p.ifsc}</span>}</Fact></dl>}
-            {p.link && <a className="btn" href={p.link} {...ext}>Pay online</a>}
+            {p.link && <a className="btn" data-click="pay" href={p.link} {...ext}>Pay online</a>}
           </Part>
         )}
-        {c.reviews.url && <Part title="Google reviews"><a className="btn" href={c.reviews.url} {...ext}>Read or write a review on Google</a></Part>}
+        {c.reviews.url && <Part title="Google reviews"><a className="btn" data-click="reviews" href={c.reviews.url} {...ext}>Read or write a review on Google</a></Part>}
         {c.inquiry.on && <Part title={c.inquiry.title || "Send an inquiry"}><InquiryForm key={preview ? "preview" : "live"} slug={slug} owner={name} email={c.inquiry.email} message={c.inquiry.message} /></Part>}
       </div>
     </article>

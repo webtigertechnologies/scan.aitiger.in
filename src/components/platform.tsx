@@ -2,11 +2,13 @@ import { ActionForm } from "./client";
 import { Check, Empty, Field, words } from "./ui";
 
 type LogRow = { id: string; createdAt: Date; actor: string; action: string; label: string; detail: unknown };
-const ACTION: Record<string, string> = { "workspace.suspended": "Suspended", "workspace.reactivated": "Reactivated", "workspace.plan_changed": "Changed the plan of", "person.signed_out": "Signed out", "person.reset_sent": "Sent a password reset to", "plan.created": "Created plan", "plan.updated": "Changed plan", "plan.deleted": "Deleted plan", "admin.granted": "Made a server administrator:", "admin.revoked": "Removed as server administrator:" };
+const ACTION: Record<string, string> = { "workspace.suspended": "Suspended", "workspace.reactivated": "Reactivated", "workspace.plan_changed": "Changed the plan of", "person.signed_out": "Signed out", "plan.created": "Created plan", "plan.updated": "Changed plan", "plan.deleted": "Deleted plan", "login_sender.saved": "Saved the sign-in number", "login_sender.tested": "Tested the sign-in number with", "login_sender.on": "Now sending sign-in codes from", "person.link_made": "Made a sign-in link for", "login_sender.removed": "Removed the sign-in number", "app.saved": "Saved the settings of", "app.removed": "Removed the settings of", "app.tested": "Sent a test of the company email to", "workspace.emailed": "Sent an email to", "admin.granted": "Made a server administrator:", "admin.revoked": "Removed as server administrator:" };
 const more = (r: LogRow) => {
   const d = (r.detail ?? {}) as Record<string, unknown>;
   if (r.action === "workspace.suspended") return String(d.reason);
   if (r.action === "workspace.plan_changed") return `${d.from ?? "Default"} to ${d.to ?? "Default"}`;
+  if (r.action === "workspace.emailed") return `${d.kind}, ${d.to}`;
+  if (r.action === "app.saved") return String(d.clientId ?? d.address ?? `App ${d.appId}, configuration ${d.configId}`);
   if (r.action === "plan.created" || r.action === "plan.updated") return `People ${d.maxMembers ?? "no limit"}, scans ${d.maxScans ?? "no limit"}, messages ${d.maxMessages ?? "no limit"}${d.isDefault ? ", default" : ""}`;
   return null;
 };

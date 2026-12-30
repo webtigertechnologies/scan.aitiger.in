@@ -24,9 +24,13 @@ enum MembershipStatus {
 
 model User {
   id              String    @id @default(cuid(2))
-  email           String    @unique
+  /// Only accounts from before mobile sign-in have one. It is for messages, not for signing in.
+  email           String?   @unique
+  /// E.164, proven with a code. Signs the person in.
+  phone           String?   @unique
   name            String
-  passwordHash    String
+  /// From before mobile sign-in. Nothing reads it any more.
+  passwordHash    String?
   timezone        String    @default("Asia/Kolkata")
   locale          String    @default("en-IN")
   notifyInApp     Boolean   @default(true)
@@ -42,6 +46,7 @@ model User {
   sessions      Session[]
   memberships   Membership[]
   resetTokens   PasswordResetToken[]
+  loginLinks    LoginLink[]
   notifications Notification[]
   phoneLinks    MemberPhoneLink[]
 }
@@ -72,6 +77,74 @@ model PasswordResetToken {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+enum CodePurpose {
+  /// Sign in, or start a new account.
+  SIGN_IN
+  /// Add or change the number of an account that is signed in.
+  LINK
+  /// A server administrator trying out the company number.
+  TEST
+}
+
+/// A one-time code. Only a keyed hash is kept.
+model LoginCode {
+  id        String      @id @default(cuid(2))
+  phone     String
+  purpose   CodePurpose
+  /// Who asked, for LINK and TEST. The code works only for them.
+  userId    String?
+  codeHash  String
+  attempts  Int         @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime    @default(now())
+
+  @@index([phone, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+/// Made only with a command on the server, for someone who cannot get a code. Works once.
+model LoginLink {
+  id        String    @id @default(cuid(2))
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The company's own WhatsApp number for sign-in codes. "company" is in use. "draft" waits for its test. Not a customer's connection.
+model LoginSender {
+  id               String    @id
+  wabaId           String
+  phoneNumberId    String
+  displayNumber    String?
+  verifiedName     String?
+  tokenEnc         String
+  appSecretEnc     String?
+  templateName     String
+  templateLanguage String
+  /// A code sent with exactly these settings arrived and was typed in.
+  testedAt         DateTime?
+  /// Meta's answer to the last code that could not be sent.
+  lastError        String?
+  lastErrorAt      DateTime?
+  updatedAt        DateTime  @updatedAt
+}
+
+/// An outside service that a server administrator set up in the panel: google, microsoft, meta or mail. It wins over .env.
+model PlatformApp {
+  id          String    @id
+  /// What may be shown on screen.
+  config      Json
+  /// The secrets as JSON, encrypted.
+  secretEnc   String
+  lastError   String?
+  lastErrorAt DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
 enum OrgKind {
   INDIVIDUAL
   TEAM
@@ -83,6 +156,8 @@ model Organisation {
   kind                 OrgKind   @default(INDIVIDUAL)
   timezone             String    @default("Asia/Kolkata")
   defaultCountry       String    @default("IN")
+  /// Where invoices and account notices go. Null uses the owner's address, if there is one.
+  billingEmail         String?
   /// Days to keep WhatsApp messages. Null keeps them until deleted.
   messageRetentionDays Int?
   /// Days to keep card images and other media after capture. Null keeps them.
@@ -95,6 +170,8 @@ model Organisation {
   reminderTemplateId   String?
   reminderTemplateMap  Json?
   features             Json      @default("{}")
+  /// Whether card photos, voice notes and transcripts may go to outside AI and text-reading services.
+  aiAllowed            Boolean   @default(true)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
   deletionRequestedAt  DateTime?
@@ -137,6 +214,9 @@ model Organisation {
   notifications    Notification[]
   reportDays       ReportDay[]
   exports          ExportJob[]
+  mailboxes        Mailbox[]
+  inquiries        ProfileInquiry[]
+  supportMessages  SupportMessage[]
 }
 
 model Membership {
@@ -145,6 +225,8 @@ model Membership {
   userId         String
   role           Role             @default(MEMBER)
   status         MembershipStatus @default(ACTIVE)
+  /// Scanning and sharing preferences, checked by `lib/prefs.ts`.
+  prefs          Json             @default("{}")
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
@@ -157,7 +239,10 @@ model Membership {
 model Invitation {
   id             String       @id @default(cuid(2))
   organisationId String
-  email          String
+  /// Only invitations from before mobile sign-in have an email.
+  email          String?
+  /// E.164. Only the person with this number can join.
+  phone          String?
   role           Role         @default(MEMBER)
   tokenHash      String       @unique
   invitedById    String
@@ -168,6 +253,7 @@ model Invitation {
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
 
   @@index([organisationId, email])
+  @@index([organisationId, phone])
 }
 
 model AuditLog {
@@ -268,6 +354,7 @@ model Contact {
   emails        EmailMessage[]
   links         ExternalLink[]
   meetings      Meeting[]
+  inquiries     ProfileInquiry[]
 
   @@index([organisationId, archivedAt, createdAt])
   @@index([organisationId, leadStatus])
@@ -822,7 +909,7 @@ model WebhookEvent {
 model IntegrationConnection {
   id              String         @id @default(cuid(2))
   organisationId  String
-  /// google_sheets | google_contacts | google_calendar
+  /// google_sheets | google_contacts | google_calendar | hubspot | zoho_crm | salesforce
   provider        String
   status          String         @default("CONNECTED")
   statusReason    String?
@@ -937,12 +1024,60 @@ model EmailMessage {
   providerId     String?
   error          String?
   sentById       String?
+  /// Sent from the sender's own connected mailbox, not from the server's.
+  fromMailbox    Boolean       @default(false)
+  /// Stops an automatic email from going to the same contact twice.
+  dedupeKey      String?       @unique
   createdAt      DateTime      @default(now())
   sentAt         DateTime?
   organisation   Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   contact        Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
   @@index([organisationId, createdAt])
+}
+
+/// A person's own mailbox in one workspace: a password for SMTP, or a Microsoft sign-in.
+model Mailbox {
+  id             String       @id @default(cuid(2))
+  organisationId String
+  userId         String
+  /// smtp | microsoft | google
+  kind           String
+  address        String
+  fromName       String
+  host           String?
+  port           Int?
+  username       String?
+  /// SMTP password or refresh token, encrypted.
+  secretEnc      String
+  status         String       @default("CONNECTED")
+  statusReason   String?
+  autoOn         Boolean      @default(false)
+  autoSubject    String       @default("")
+  autoBody       String       @default("")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, userId])
+}
+
+// ───────────── Support ─────────────
+
+/// One thread per person and workspace, between them and the server's administrators.
+model SupportMessage {
+  id             String       @id @default(cuid(2))
+  organisationId String
+  userId         String
+  /// The administrator who answered. Null when the person wrote it.
+  staffId        String?
+  body           String
+  createdAt      DateTime     @default(now())
+  readAt         DateTime?
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, userId, createdAt])
+  @@index([readAt, createdAt])
 }
 
 // ───────────── Plans and usage ─────────────
@@ -1083,11 +1218,50 @@ model DigitalProfile {
   published      Boolean      @default(false)
   card           Json         @default("{}")
   views          Int          @default(0)
+  /// Shows visitors a short form asking who they are. They can close it.
+  askVisitors    Boolean      @default(false)
   createdAt      DateTime     @default(now())
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   domain         CardDomain?
+  stats          ProfileStat[]
+  inquiries      ProfileInquiry[]
 
   @@unique([organisationId, userId])
+}
+
+/// Daily totals only. Nothing here can be traced to a visitor.
+model ProfileStat {
+  profileId String
+  day       DateTime       @db.Date
+  /// view | click | device | from
+  kind      String
+  name      String
+  count     Int            @default(0)
+  profile   DigitalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, day, kind, name])
+}
+
+/// What visitors sent through a card, as they typed it.
+model ProfileInquiry {
+  id             String         @id @default(cuid(2))
+  organisationId String
+  profileId      String
+  contactId      String?
+  /// inquiry | visitor
+  kind           String         @default("inquiry")
+  name           String
+  phone          String
+  email          String         @default("")
+  message        String         @default("")
+  createdAt      DateTime       @default(now())
+  readAt         DateTime?
+  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  profile        DigitalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  contact        Contact?       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, createdAt])
+  @@index([contactId])
 }
 
 /// A person's own web address for their card.

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { db } from "../../db";
-import { badRequest, notFound } from "../../errors";
+import { sha256 } from "../../crypto";
+import { AppError, badRequest, notFound } from "../../errors";
 import { readUpload, saveFile } from "../../services/files";
-import { addBack, createScan, discardScan, getScan, retryScan, saveScan } from "../../services/scans";
+import { prefsOf } from "../../services/prefs";
+import { addBack, createScan, discardScan, getScan, retryScan, sameCard, saveScan } from "../../services/scans";
 import { contactInput } from "../../services/schemas";
 import { api, pageOf, paging } from "../router";
 
@@ -16,6 +18,10 @@ api.post("scans", { rawBody: true, limit: 60 }, async ({ ctx, req }) => {
   const { form, get } = await readUpload(req);
   const [front, back] = [await get("front"), await get("back")];
   if (!front) throw badRequest("Choose a photo of the front of the card.");
+  if (form.get("again") !== "1" && (await prefsOf(ctx.orgId, ctx.userId)).duplicates) {
+    const same = await sameCard(ctx.orgId, sha256(front.data));
+    if (same) throw new AppError(409, "already_scanned", `This photo was already scanned${same.name ? ` as ${same.name}` : ""}.`, same);
+  }
   const text = (k: string, max: number) => String(form.get(k) ?? "").trim().slice(0, max) || null;
   const store = (f: NonNullable<typeof front>) => saveFile({ orgId: ctx.orgId, userId: ctx.userId, ...f, rule: "image", kind: "card" });
   const a = await store(front);

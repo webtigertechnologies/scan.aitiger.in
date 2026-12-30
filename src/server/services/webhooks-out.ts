@@ -36,7 +36,7 @@ export function checkUrl(raw: string): URL {
 }
 
 /** Checks the address that is actually connected to, which also stops DNS rebinding. */
-const publicLookup: LookupFunction = (host, opts, cb) => {
+export const publicLookup: LookupFunction = (host, opts, cb) => {
   dns.lookup(host, { ...opts, all: true }, (err, list) => {
     if (err) return cb(err, "", 0);
     if (!list.length || list.some((a) => !isPublicAddress(a.address))) return cb(Object.assign(new Error("The address points to a private network."), { code: "EBLOCKED" }), "", 0);
@@ -71,7 +71,7 @@ export async function deliverWebhook(id: string, lastAttempt: boolean) {
   try {
     if (!d.endpoint.enabled) throw new PermanentError("The endpoint is turned off.");
     const secret = decrypt(d.endpoint.secretEnc, `webhook:${d.organisationId}`);
-    status = await post(checkUrl(d.endpoint.url), body, { "x-cardloop-delivery": d.id, "x-cardloop-timestamp": ts, "x-cardloop-signature": signWebhook(secret, ts, body), "user-agent": "Cardloop-Webhooks/1" });
+    status = await post(checkUrl(d.endpoint.url), body, { "x-cardloop-delivery": d.id, "x-cardloop-timestamp": ts, "x-cardloop-signature": signWebhook(secret, ts, body), "user-agent": "AITIGER-Webhooks/1" });
     if (status < 200 || status >= 300) error = `The endpoint answered ${status}.`;
   } catch (e) {
     error = (e as Error).message;

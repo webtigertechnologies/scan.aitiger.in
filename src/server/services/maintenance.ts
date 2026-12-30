@@ -76,6 +76,7 @@ export async function retention() {
   await db.syncJob.deleteMany({ where: { status: { in: ["DONE", "CANCELLED"] }, updatedAt: { lt: ago(14 * 1440) } } });
   await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await db.passwordResetToken.deleteMany({ where: { expiresAt: { lt: ago(1440) } } });
+  await db.loginCode.deleteMany({ where: { expiresAt: { lt: ago(1440) } } });
   await db.whatsAppOnboarding.deleteMany({ where: { createdAt: { lt: ago(30 * 1440) } } });
   await db.assistantState.deleteMany({ where: { expiresAt: { lt: new Date() } } });
 }
@@ -83,10 +84,10 @@ export async function retention() {
 async function purgeOrganisation(id: string) {
   // Tell Meta and Google to forget us before the credentials are gone.
   const { disconnect } = await import("./whatsapp/connection");
-  const { disconnectGoogle } = await import("./integrations");
+  const { disconnectProvider } = await import("./integrations");
   const a = { orgId: id, userId: null };
   for (const c of await db.whatsAppConnection.findMany({ where: { organisationId: id, status: { not: "DISCONNECTED" } } })) await disconnect(a, c.id, false).catch((err) => log.warn({ err }, "disconnect during purge"));
-  for (const c of await db.integrationConnection.findMany({ where: { organisationId: id, status: { not: "DISCONNECTED" } } })) await disconnectGoogle(a, c.provider).catch((err) => log.warn({ err }, "disconnect during purge"));
+  for (const c of await db.integrationConnection.findMany({ where: { organisationId: id, status: { not: "DISCONNECTED" } } })) await disconnectProvider(a, c.provider).catch((err) => log.warn({ err }, "disconnect during purge"));
   const s = await storage();
   for (const f of await db.attachment.findMany({ where: { organisationId: id }, select: { storageKey: true } })) await s.remove(f.storageKey);
   await db.organisation.delete({ where: { id } });
@@ -103,7 +104,7 @@ export async function buildExport(id: string) {
     const data = {
       exportedAt: new Date().toISOString(),
       organisation: await db.organisation.findUnique({ where: { id: job.organisationId } }),
-      members: await db.membership.findMany({ ...w, include: { user: { select: { name: true, email: true, timezone: true, locale: true } } } }),
+      members: await db.membership.findMany({ ...w, include: { user: { select: { name: true, email: true, phone: true, timezone: true, locale: true } } } }),
       contacts: await db.contact.findMany({ ...w, include: { methods: true, addresses: true, tags: { include: { tag: true } }, notes: true, consents: true, assignments: true } }),
       scans: await db.cardScan.findMany(w),
       tasks: await db.task.findMany({ ...w, include: { history: true, reminders: true } }),
@@ -112,7 +113,9 @@ export async function buildExport(id: string) {
       suppressions: await db.suppressionRecord.findMany(w),
       emails: await db.emailMessage.findMany({ where: { organisationId: job.organisationId, purpose: "contact" } }),
       meetings: await db.meeting.findMany({ ...w, include: { transcript: true, summary: true, actions: true } }),
-      digitalCards: await db.digitalProfile.findMany({ ...w, include: { domain: { select: { host: true, verifiedHost: true, createdAt: true } } } }),
+      digitalCards: await db.digitalProfile.findMany({ ...w, include: { domain: { select: { host: true, verifiedHost: true, createdAt: true } }, stats: true, inquiries: true } }),
+      mailboxes: await db.mailbox.findMany({ ...w, omit: { secretEnc: true } }),
+      supportMessages: await db.supportMessage.findMany(w),
       attachments: await db.attachment.findMany({ ...w, select: { id: true, fileName: true, mimeType: true, size: true, contactId: true, createdAt: true } }),
       activity: await db.activityEvent.findMany(w),
       auditLog: await db.auditLog.findMany(w),
@@ -123,7 +126,7 @@ export async function buildExport(id: string) {
     const { sha256 } = await import("../crypto");
     const f = await db.attachment.create({ data: { organisationId: job.organisationId, storageKey, fileName: `workspace-export-${new Date().toISOString().slice(0, 10)}.json`, mimeType: "application/json", size: body.length, sha256: sha256(body), kind: "export", uploadedById: job.requestedById } });
     await db.exportJob.update({ where: { id }, data: { status: "READY", attachmentId: f.id, expiresAt: new Date(Date.now() + 7 * 86400_000), error: null } });
-    await db.notification.create({ data: { organisationId: job.organisationId, userId: job.requestedById, title: "Your workspace export is ready", href: "/settings#data" } });
+    await db.notification.create({ data: { organisationId: job.organisationId, userId: job.requestedById, title: "Your workspace export is ready", href: "/settings/privacy" } });
   } catch (e) {
     await db.exportJob.update({ where: { id }, data: { status: "FAILED", error: (e as Error).message.slice(0, 300) } });
     throw e;
@@ -132,7 +135,7 @@ export async function buildExport(id: string) {
 
 // ───────── Failed jobs, for administrators ─────────
 
-const LABEL: Record<string, string> = { extract: "Read a card", send: "Send a message", media: "Download an attachment", assistant: "Answer a teammate", automation: "Run an automation", templates: "Refresh templates", sync: "Sync to Google", deliver: "Call a webhook", export: "Build an export", transcribe: "Transcribe a meeting", summarise: "Summarise a meeting" };
+const LABEL: Record<string, string> = { extract: "Read a card", send: "Send a message", media: "Download an attachment", assistant: "Answer a teammate", automation: "Run an automation", templates: "Refresh templates", sync: "Sync a contact or follow-up", deliver: "Call a webhook", export: "Build an export", transcribe: "Transcribe a meeting", summarise: "Summarise a meeting" };
 
 export async function jobOverview(orgId: string) {
   const waiting: Record<string, number> = {};

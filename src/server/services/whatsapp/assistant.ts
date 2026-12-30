@@ -1,6 +1,7 @@
 import type { InboundMessage, WhatsAppConversation } from "@/generated/prisma/client";
 import { type Extraction, finish } from "@/lib/card-parse";
 import { normalizeTag } from "@/lib/normalize";
+import { eventNow } from "@/lib/prefs";
 import { formatWhen, parseReminder } from "@/lib/when";
 import { transcribe, transcriptionConfigured } from "../../adapters/ai";
 import { randomToken } from "../../crypto";
@@ -12,7 +13,8 @@ import { redis } from "../../redis";
 import { teamOptions } from "../accounts";
 import { addNote, addTags, findDuplicates, listContacts, updateContact } from "../contacts";
 import { getFile, readFileData } from "../files";
-import { addBack, createScan, discardScan, draftFrom, saveScan } from "../scans";
+import { prefsOf } from "../prefs";
+import { addBack, createScan, discardScan, draftFrom, readNow, sameCard, saveScan } from "../scans";
 import { contactInput } from "../schemas";
 import { createTask, updateTask } from "../tasks";
 import { sendButtons, sendText } from "./outbound";
@@ -35,12 +37,15 @@ type State = {
   contactId?: string;
   at?: number;
   awaitingBack?: string;
+  awaitingBackUntil?: number;
   pending?: { kind: "when"; title: string; contactId?: string; options: string[]; key: string } | { kind: "who"; action: Action; choices: { id: string; name: string }[] };
 };
 type Action = { type: "note"; text: string } | { type: "tag"; tags: string[] } | { type: "assign"; ownerId: string; name: string };
 const FRESH_MS = 10 * 60_000;
+/** How long a card waits for its back side before the front is read alone. */
+const BACK_WAIT_MS = 2 * 60_000;
 
-type Person = { orgId: string; userId: string; name: string; zone: string; locale: string; country: string; canWrite: boolean; bulk: boolean };
+type Person = { aiAllowed: boolean; orgId: string; userId: string; name: string; zone: string; locale: string; country: string; canWrite: boolean; bulk: boolean };
 type Turn = { p: Person; c: WhatsAppConversation; m: InboundMessage; state: State; say: (t: string) => Promise<unknown>; ask: (t: string, b: { id: string; title: string }[]) => Promise<unknown> };
 
 /** Handles a teammate's messages one at a time and in order, so a note never overtakes its photo. */
@@ -67,7 +72,7 @@ async function personFor(c: WhatsAppConversation): Promise<Person | null> {
   if (!link) return null;
   const member = await db.membership.findUnique({ where: { organisationId_userId: { organisationId: c.organisationId, userId: link.userId } } });
   if (member?.status !== "ACTIVE") return null;
-  return { orgId: c.organisationId, userId: link.userId, name: link.user.name, zone: link.user.timezone, locale: link.user.locale, country: link.organisation.defaultCountry, canWrite: hasRole(member.role, "MEMBER"), bulk: link.organisation.bulkScanEnabled };
+  return { aiAllowed: link.organisation.aiAllowed, orgId: c.organisationId, userId: link.userId, name: link.user.name, zone: link.user.timezone, locale: link.user.locale, country: link.organisation.defaultCountry, canWrite: hasRole(member.role, "MEMBER"), bulk: link.organisation.bulkScanEnabled };
 }
 
 async function handle(m: InboundMessage) {
@@ -80,6 +85,10 @@ async function handle(m: InboundMessage) {
   if (state.at && Date.now() - state.at > FRESH_MS) {
     delete state.scanId;
     delete state.contactId;
+  }
+  if (state.awaitingBackUntil && state.awaitingBackUntil < Date.now()) {
+    delete state.awaitingBack;
+    delete state.awaitingBackUntil;
   }
   let n = 0;
   const actor = { orgId: p.orgId, userId: null };
@@ -109,6 +118,7 @@ async function route(t: Turn) {
   if (m.type === "image" && m.attachmentId) return photo(t, m.attachmentId);
   if (m.type === "audio" && m.attachmentId) {
     if (!transcriptionConfigured()) return t.say("I saved your voice note, but transcription is not set up on this server. Please type it instead.");
+    if (!p.aiAllowed) return t.say("I saved your voice note. AI data sharing is off for this workspace, so I cannot turn it into text. Please type it instead.");
     const f = await getFile(p.orgId, m.attachmentId);
     const heard = await transcribe(await readFileData(f), f.fileName, f.mimeType).catch(() => null);
     if (!heard) return t.say("I could not transcribe that voice note. Please try again or type it.");
@@ -125,19 +135,34 @@ async function route(t: Turn) {
   return t.say("I can read card photos, text, voice notes and documents. Type menu to see examples.");
 }
 
-async function photo(t: Turn, attachmentId: string) {
+async function photo(t: Turn, attachmentId: string, again = false) {
   const { p, m, state } = t;
   const actor = { orgId: p.orgId, userId: p.userId };
-  const caption = m.text?.trim() ?? "";
+  const caption = again ? "" : (m.text?.trim() ?? "");
   const target = state.awaitingBack ?? (/^back\b/i.test(caption) ? state.scanId : undefined);
   if (target) {
     delete state.awaitingBack;
+    delete state.awaitingBackUntil;
     await addBack(actor, target, attachmentId);
     about(state, { scanId: target });
     return p.bulk ? undefined : t.say("Got the back. Reading both sides now.");
   }
-  const scan = await createScan(actor, { frontId: attachmentId, note: caption || null, source: "whatsapp" });
+  const prefs = await prefsOf(p.orgId, p.userId);
+  if (prefs.duplicates && !again) {
+    const same = await sameCard(p.orgId, (await getFile(p.orgId, attachmentId)).sha256);
+    if (same) {
+      if (same.contactId) about(state, { contactId: same.contactId });
+      return t.ask(`You already sent me this photo${same.name ? `: ${same.name}` : ""}. I did not count it as a new scan.\n${env().APP_URL}${same.contactId ? `/contacts/${same.contactId}` : `/scans/${same.scanId}`}`, [{ id: `again:${attachmentId}`, title: "Scan it again" }]);
+    }
+  }
+  const wait = prefs.bothSides && !p.bulk;
+  const scan = await createScan(actor, { frontId: attachmentId, note: caption || null, event: eventNow(prefs, p.zone), source: "whatsapp", waitMs: wait ? BACK_WAIT_MS : undefined });
   about(state, { scanId: scan.id });
+  if (wait) {
+    state.awaitingBack = scan.id;
+    state.awaitingBackUntil = Date.now() + BACK_WAIT_MS;
+    return t.ask("Got the front. Now send a photo of the back.", [{ id: `noback:${scan.id}`, title: "No back side" }]);
+  }
   if (!p.bulk) await t.say("Got it. Reading the card now.");
 }
 
@@ -175,7 +200,19 @@ async function pressed(t: Turn, id: string) {
   if (verb === "update" && a && b) return save(t, a, { action: "update", contactId: b });
   if (verb === "back" && a) {
     state.awaitingBack = a;
+    state.awaitingBackUntil = Date.now() + FRESH_MS;
     return t.say("Send a photo of the back.");
+  }
+  if (verb === "noback" && a) {
+    if (state.awaitingBack === a) delete state.awaitingBack;
+    const waiting = await db.cardScan.findFirst({ where: { id: a, organisationId: p.orgId, status: "QUEUED" } });
+    if (!waiting) return t.say("This card has already been read.");
+    await readNow(actor, a);
+    return t.say("Got it. Reading the card now.");
+  }
+  if (verb === "again" && a) {
+    const f = await db.attachment.findFirst({ where: { id: a, organisationId: p.orgId, uploadedById: null } });
+    return f ? photo(t, a, true) : t.say("That photo is no longer stored. Please send it again.");
   }
   if (verb === "drop" && a) {
     await discardScan(actor, a);

@@ -280,7 +280,7 @@ export function CardEditor({ start, slug: startSlug, published, views, base, dom
                 <span className="prefixed"><span className="mono">{short(base)}</span><input value={slug} aria-invalid={errors.slug ? true : undefined} maxLength={40} autoCapitalize="none" spellCheck={false} onChange={(e) => { setSlug(e.target.value); setErrors({}); setS({}); }} /></span>
               </Field>
               {published ? (
-                <div className="pay"><Qr id="card-qr" text={live} label="QR code for your card" /><div className="stack-s"><span className="mono">{live}</span><div className="row"><Copy text={live} label="Copy link" /><DownloadQr name={saved.slug} /><a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(live)}`} target="_blank" rel="noreferrer noopener">Share on WhatsApp</a></div><p className="small soft">Opened {views} {views === 1 ? "time" : "times"}. Visitors are counted but not identified.</p></div></div>
+                <div className="pay"><Qr id="card-qr" text={`${live}?s=qr`} label="QR code for your card" /><div className="stack-s"><span className="mono">{live}</span><div className="row"><Copy text={live} label="Copy link" /><DownloadQr name={saved.slug} /><a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(`${live}?s=wa`)}`} target="_blank" rel="noreferrer noopener">Share on WhatsApp</a></div><p className="small soft">Opened {views} {views === 1 ? "time" : "times"}. Visitors are counted but not identified.</p></div></div>
               ) : <p className="note">Your card is private. Choose <strong>Publish</strong> to open the link and get a QR code.</p>}
               <DomainBox domain={domain} server={server} />
             </>
