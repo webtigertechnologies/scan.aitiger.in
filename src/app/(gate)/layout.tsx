@@ -1,3 +1,4 @@
+import { LegalLinks } from "@/components/legal";
 import { Logo } from "@/components/ui";
 
 export default function Gate({ children }: { children: React.ReactNode }) {
@@ -19,7 +20,7 @@ export default function Gate({ children }: { children: React.ReactNode }) {
         </div>
         <span className="extra small">Your contacts stay in your workspace.</span>
       </div>
-      <main className="pane"><div>{children}</div></main>
+      <main className="pane"><div>{children}<nav className="legal-links" aria-label="Legal"><LegalLinks /></nav></div></main>
     </div>
   );
 }
