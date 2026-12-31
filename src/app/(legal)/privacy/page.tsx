@@ -68,6 +68,7 @@ export default function Page() {
       <h2>How long we keep it</h2>
       <ul>
         <li>Contacts, notes, card photos and messages stay until you delete them, or until the number of days your administrator sets under Settings, Privacy and security.</li>
+        <li>What our WhatsApp assistant sends to your team is deleted after 7 days. The message log shows the last 7 days only.</li>
         <li>The security history stays as long as the workspace.</li>
         <li>Raw notices from Meta are removed within 30 days, and workspace export files after 7 days.</li>
         <li>Our own log of administrator actions, such as suspending a workspace, can stay after a workspace is deleted.</li>
