@@ -1,0 +1,58 @@
+name: Android app
+on:
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+permissions:
+  contents: read
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: cardloop, POSTGRES_PASSWORD: cardloop, POSTGRES_DB: cardloop }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - name: Build both test apps
+        working-directory: android
+        run: |
+          mkdir -p ../out
+          ./gradlew -q lintDebug assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../out/live.apk
+          ./gradlew -q assembleDebug -PappUrl=http://localhost:3000
+          cp app/build/outputs/apk/debug/app-debug.apk ../out/local.apk
+      - name: Start a local copy of the site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run setup
+          sed -i 's/^LOGIN_TEST_CODE=.*/LOGIN_TEST_CODE=123456/; s|^DATABASE_URL=.*|DATABASE_URL=postgresql://cardloop:cardloop@localhost:5432/cardloop|' .env
+          npx prisma migrate deploy
+          npm run build
+          (npm start > out/web.log 2>&1 &) ; (npm run start:worker > out/worker.log 2>&1 &)
+          npm install --no-save --no-audit --no-fund playwright-core@1.66.1
+      - name: Start a phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME=$RUNNER_TEMP/avd; mkdir -p $ANDROID_AVD_HOME
+          T=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes | $T/sdkmanager emulator platform-tools "system-images;android-36;google_apis;x86_64" > /dev/null
+          echo no | $T/avdmanager create avd -n phone -k "system-images;android-36;google_apis;x86_64" -d pixel_6
+          ($ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -no-snapshot > out/phone.log 2>&1 &)
+          for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0; sleep 3; done
+          tail -40 out/phone.log; $ANDROID_HOME/platform-tools/adb devices; exit 1
+      - name: Use the app
+        run: PATH=$PATH:$ANDROID_HOME/platform-tools timeout 600 node android/test/phone.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: phone, path: out }

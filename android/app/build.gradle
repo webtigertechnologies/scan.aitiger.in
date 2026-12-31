@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' }
+
+// The signing key never goes in this public repository. signing.properties names the key file and its passwords.
+def signingFile = file(providers.gradleProperty('signing').getOrElse("$rootDir/signing.properties"))
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace = 'in.aitiger.app'
+    compileSdk = 36
+
+    defaultConfig {
+        // The permanent name of the app on Google Play. It cannot change after the first release there.
+        applicationId = 'in.aitiger.app'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1 // must go up with every version given to anyone
+        versionName = '1.0.0'
+        // The website the app shows. For a test build of another copy: -PappUrl=http://10.0.2.2:3000
+        buildConfigField 'String', 'APP_URL', "\"${providers.gradleProperty('appUrl').getOrElse('https://app.aitiger.in')}\""
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        if (signing) release {
+            storeFile = new File(signingFile.parentFile, signing.storeFile)
+            storePassword = signing.storePassword
+            keyAlias = signing.keyAlias
+            keyPassword = signing.keyPassword
+        }
+    }
+    buildTypes {
+        release { if (signing) signingConfig = signingConfigs.release }
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity:1.11.0'
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.core:core-splashscreen:1.2.0'
+    implementation 'androidx.webkit:webkit:1.14.0'
+}
