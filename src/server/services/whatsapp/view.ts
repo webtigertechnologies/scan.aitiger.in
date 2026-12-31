@@ -9,3 +9,7 @@ export const tplView = (t: MessageTemplate) => {
 };
 export const approvedTemplates = async (orgId: string, connectionId?: string) =>
   (await db.messageTemplate.findMany({ where: { organisationId: orgId, status: "APPROVED", ...(connectionId ? { connectionId } : {}), connection: { status: { not: "DISCONNECTED" } } }, orderBy: [{ name: "asc" }, { language: "asc" }] })).map(tplView);
+
+/** How long the message log keeps a record. */
+export const LOG_DAYS = 7;
+export const logStart = () => new Date(Date.now() - LOG_DAYS * 86400_000);

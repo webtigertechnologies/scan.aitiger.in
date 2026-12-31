@@ -9,7 +9,7 @@ export const COMPANY = {
   court: "Gautam Buddha Nagar (Noida), Uttar Pradesh",
 };
 /** Change this whenever the wording of one of the three pages changes. */
-export const LEGAL_UPDATED = "30 December 2026";
+export const LEGAL_UPDATED = "31 December 2026";
 export const LEGAL_PAGES = [
   { href: "/privacy", label: "Privacy policy" },
   { href: "/terms", label: "Terms of service" },
