@@ -1,6 +1,6 @@
 # Security and privacy
 
-This describes what the software does. It is not a certification and not legal advice. Before going live, publish your own privacy notice and terms, and check the rules that apply to you.
+This describes what the software does. It is not a certification and not legal advice. The public pages `/privacy`, `/terms` and `/data-deletion` tell customers the same in plain words. The company's name, address and email on them are in `src/lib/company.ts`. When you change what the app collects, shares or keeps, change those pages too. Have a lawyer check them.
 
 ## What goes where
 
